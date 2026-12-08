@@ -10,7 +10,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, RedirectResponse
 
 from app.db import BACKEND_DIR, get_connection, init_db
-from app.routers import admin, assignments, auth, cases, moods, notifications, tasks
+from app.routers import admin, assignments, auth, cases, moods, notifications, tasks, watch
 from seed import ensure_demo_data, seed_if_empty
 
 
@@ -70,6 +70,7 @@ app.include_router(moods.router)
 app.include_router(assignments.router)
 app.include_router(tasks.router)
 app.include_router(notifications.router)
+app.include_router(watch.router)
 
 
 def _safe_landing_file(*parts: str) -> Path:
