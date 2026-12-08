@@ -25,6 +25,17 @@ Login (JWT)
 
 每次備份均從 Bucket 下載到暫存目錄還原，核對 SHA-256、SQLite 完整性與外鍵。可在 Railway 服務日誌搜尋 `SQLite backup restored and verified` 查看日期與驗證結果。每日副本持續保留。若需自行檢查歷史備份，可下載對應日期的物件，以 SQLite 唯讀開啟該副本。
 
+## Apple Watch 提醒
+
+共用的 Apple Watch 以 `GET /watch/students/{三位數學生代碼}/reminders` 取得該學生的提醒，例如 `student001` 的代碼是 `001`。請求需帶 `X-Watch-Key` 標頭。
+
+- 服務需設定環境變數 `WATCH_DEVICE_KEY`，未設定時端點回 503。請使用 32 字元以上的隨機字串，例如 `python -c "import secrets; print(secrets.token_urlsafe(32))"` 的輸出。
+- 所有手錶共用同一把金鑰，持有金鑰即可讀取每位學生的任務名稱與時間。手錶遺失時請更換 `WATCH_DEVICE_KEY` 並更新其餘手錶。
+- 金鑰錯誤的請求會在服務日誌留下 `Watch credential rejected` 與來源位址。
+- 回傳進行中 Case 內未完成且尚未截止的任務，`notify_at` 為截止前 5 分鐘（UTC）；已進入最後 5 分鐘的任務以當下時間回傳。
+- 截止時間沒有時區時視為台灣時間，只有日期時視為當天 18:00。無法辨識日期的截止時間不會產生提醒。
+- 學生沒有提醒時回 200 與空陣列；學生不存在或已停用時回 404。
+
 ## 本機啟動
 
 在 `backend` 目錄使用專案虛擬環境（不污染本機 Python）：
@@ -80,8 +91,9 @@ API 文件：http://127.0.0.1:8000/docs
 | GET | `/notifications` | 目前使用者通知（可 `?unread_only=true`） |
 | GET | `/notifications/unread-count` | 未讀數量（紅點） |
 | POST | `/notifications/read` | 標記已讀（`{ "ids": [...] }` 或 `{}` 全部） |
+| GET | `/watch/students/{code}/reminders` | Apple Watch 取得學生提醒（`X-Watch-Key`，不使用 JWT） |
 
-請求範例需帶：`Authorization: Bearer <token>`
+其餘請求需帶：`Authorization: Bearer <token>`
 
 ## 測試
 
