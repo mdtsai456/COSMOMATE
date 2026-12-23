@@ -15,10 +15,11 @@ def test_backup_day_changes_at_three_am():
     assert latest_run(datetime(2026, 11, 24, 3, 0, tzinfo=TAIPEI)).day == 24
 
 
-def test_daily_object_survives_restart_and_is_checked_on_download(tmp_path):
+def test_daily_object_survives_restart_and_is_checked_on_download(tmp_path, monkeypatch):
     database = tmp_path / "app.db"
-    init_db(str(database))
-    with closing(get_connection(str(database))) as db:
+    monkeypatch.setenv("DATABASE_PATH", str(database))
+    init_db()
+    with closing(get_connection()) as db:
         db.execute("INSERT INTO users(username, display_name, role) VALUES ('u', 'U', 'Student')")
         db.commit()
     original = checksum(database)

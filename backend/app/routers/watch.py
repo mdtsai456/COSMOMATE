@@ -3,14 +3,13 @@ from __future__ import annotations
 import logging
 import os
 import re
-from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from secrets import compare_digest
 
 from fastapi import APIRouter, Header, HTTPException, Request, Response
 from pydantic import BaseModel
 
-from app.db import get_connection
+from app.db import Database
 
 router = APIRouter(prefix="/watch", tags=["watch"])
 log = logging.getLogger("uvicorn.error")
@@ -72,6 +71,7 @@ def student_reminders(
     student_code: str,
     request: Request,
     response: Response,
+    conn: Database,
     device_key: str | None = Header(default=None, alias="X-Watch-Key"),
 ) -> list[WatchReminder]:
     verify_watch_key(device_key, request.client.host if request.client else "unknown")
@@ -79,23 +79,22 @@ def student_reminders(
     if not re.fullmatch(r"[0-9]{3}", student_code):
         raise not_available
 
-    with closing(get_connection()) as conn:
-        student = conn.execute(
-            "SELECT user_id FROM users WHERE username = ? AND role = 'Student' AND is_active = 1",
-            (f"student{student_code}",),
-        ).fetchone()
-        if student is None:
-            raise not_available
-        rows = conn.execute(
-            """
-            SELECT t.task_id, t.title, t.deadline
-            FROM cases c
-            JOIN task_assignments a ON a.case_id = c.case_id
-            JOIN tasks t ON t.assignment_id = a.assignment_id
-            WHERE c.student_id = ? AND c.status = 'active' AND t.completed_at IS NULL
-            """,
-            (student["user_id"],),
-        ).fetchall()
+    student = conn.execute(
+        "SELECT user_id FROM users WHERE username = ? AND role = 'Student' AND is_active = 1",
+        (f"student{student_code}",),
+    ).fetchone()
+    if student is None:
+        raise not_available
+    rows = conn.execute(
+        """
+        SELECT t.task_id, t.title, t.deadline
+        FROM cases c
+        JOIN task_assignments a ON a.case_id = c.case_id
+        JOIN tasks t ON t.assignment_id = a.assignment_id
+        WHERE c.student_id = ? AND c.status = 'active' AND t.completed_at IS NULL
+        """,
+        (student["user_id"],),
+    ).fetchall()
 
     now = datetime.now(timezone.utc)
     reminders = []

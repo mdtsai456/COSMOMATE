@@ -1,39 +1,27 @@
-# CosmoMate — Zeabur / Docker
-FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim AS builder
-
-WORKDIR /app
-
+FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim AS dependencies
+WORKDIR /app/backend
 COPY backend/pyproject.toml backend/uv.lock ./
-RUN uv sync --frozen --no-install-project --no-dev
-
-COPY backend/ .
-
-RUN uv sync --frozen --no-dev
+RUN uv sync --locked --no-dev
 
 
-FROM python:3.12-slim AS runtime
+FROM python:3.12-slim
+WORKDIR /app/backend
 
-WORKDIR /app
-
-ENV PATH="/app/.venv/bin:$PATH" \
+ENV PATH="/app/backend/.venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PORT=8080
 
-RUN addgroup --system app && adduser --system --ingroup app app
+# data/ holds the database when DATABASE_PATH is not set.
+RUN addgroup --system app \
+    && adduser --system --ingroup app app \
+    && mkdir data \
+    && chown app:app data
 
-COPY --from=builder --chown=app:app /app /app
-
-# Schema + frontend + images (needed when image root is backend/)
-COPY --chown=app:app role_case_task_dbeaver.sql /app/role_case_task_dbeaver.sql
-COPY --chown=app:app frontend /app/frontend
-COPY --chown=app:app mood_img /app/mood_img
-COPY --chown=app:app task_img /app/task_img
-COPY --chown=app:app img /app/img
+COPY --from=dependencies /app/backend/.venv .venv
+COPY backend/app app
+COPY frontend /app/frontend
 
 USER app
-
 EXPOSE 8080
-
-# Zeabur injects PORT; default 8080 if unset
-CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8080}"]
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port $PORT"]

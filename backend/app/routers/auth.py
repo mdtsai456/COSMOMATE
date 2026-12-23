@@ -1,78 +1,54 @@
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal
+from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, HTTPException, status
 
-from app.auth import create_access_token, get_current_user, verify_password
-from app.db import get_connection
+from app.access import require_role
+from app.auth import CurrentUser, create_access_token, verify_password
+from app.db import Database
 from app.schemas import LoginRequest, LoginResponse, UserOut
 
 router = APIRouter(tags=["auth"])
 
 
-@router.post("/auth/login", response_model=LoginResponse)
-def login(body: LoginRequest) -> LoginResponse:
-    conn = get_connection()
-    try:
-        row = conn.execute(
-            """
-            SELECT user_id, role, password_hash, is_active
-            FROM users
-            WHERE username = ?
-            """,
-            (body.username,),
-        ).fetchone()
-    finally:
-        conn.close()
-
+@router.post("/auth/login")
+def login(body: LoginRequest, conn: Database) -> LoginResponse:
+    user = conn.execute(
+        "SELECT user_id, role, password_hash FROM users WHERE username = ? AND is_active = 1",
+        (body.username,),
+    ).fetchone()
     if (
-        row is None
-        or not row["is_active"]
-        or not row["password_hash"]
-        or not verify_password(body.password, row["password_hash"])
+        user is None
+        or not user["password_hash"]
+        or not verify_password(body.password, user["password_hash"])
     ):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid username or password",
-        )
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid username or password")
 
-    token = create_access_token(row["user_id"], row["role"])
     return LoginResponse(
-        access_token=token,
-        user_id=row["user_id"],
-        role=row["role"],
+        access_token=create_access_token(user["user_id"], user["role"]),
+        user_id=user["user_id"],
+        role=user["role"],
     )
 
 
 @router.get("/me", response_model=UserOut)
-def me(user: Annotated[dict[str, Any], Depends(get_current_user)]) -> UserOut:
-    return UserOut(**user)
+def me(user: CurrentUser) -> dict[str, Any]:
+    return user
 
 
 @router.get("/users", response_model=list[UserOut])
 def list_users_by_role(
-    user: Annotated[dict[str, Any], Depends(get_current_user)],
-    role: Annotated[Literal["Student", "Parent"], Query()],
-) -> list[UserOut]:
-    if user["role"] not in ("Expert", "Admin"):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only Expert or Admin can list users",
-        )
-
-    conn = get_connection()
-    try:
-        rows = conn.execute(
-            """
-            SELECT user_id, username, display_name, role
-            FROM users
-            WHERE role = ? AND is_active = 1
-            ORDER BY user_id ASC
-            """,
-            (role,),
-        ).fetchall()
-    finally:
-        conn.close()
-
-    return [UserOut(**dict(r)) for r in rows]
+    user: CurrentUser, conn: Database, role: Literal["Student", "Parent"]
+) -> list[dict[str, Any]]:
+    require_role(user, "Expert", "Admin", detail="Only Expert or Admin can list users")
+    rows = conn.execute(
+        """
+        SELECT user_id, username, display_name, role
+        FROM users
+        WHERE role = ? AND is_active = 1
+        ORDER BY user_id
+        """,
+        (role,),
+    )
+    return [dict(row) for row in rows]

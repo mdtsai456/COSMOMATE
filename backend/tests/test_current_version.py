@@ -1,13 +1,12 @@
 from __future__ import annotations
 
+import re
 from datetime import date
+from urllib.parse import urljoin
 
 from fastapi.testclient import TestClient
 
 from tests.conftest import auth_header, login, primary_case_id
-
-MOODS = ("happy", "calm", "okay", "sad", "angry")
-
 
 def test_health(client: TestClient) -> None:
     resp = client.get("/health")
@@ -15,78 +14,47 @@ def test_health(client: TestClient) -> None:
     assert resp.json() == {"status": "ok"}
 
 
-def test_frontend_shell_served(client: TestClient) -> None:
-    index = client.get("/")
-    assert index.status_code == 200
-    html = index.text
-    assert "/styles.css" in html
-    assert "/app.js" in html
-    assert "/landing/css/style.css" in html
-    assert "/landing/js/main.js" in html
+def test_every_file_the_page_uses_is_served(client: TestClient) -> None:
+    """Follow the references from the page through its scripts and styles."""
+    reference = re.compile(
+        r"""(?:src|href)="(/[^"$]*)"|from "(\./[^"]+)"|url\("?([^")]+)"?\)"""
+    )
+    images = [
+        *(f"/img/mood-{mood}.png" for mood in ("happy", "calm", "okay", "sad", "angry")),
+        *(f"/img/task{number}.jpg" for number in range(1, 10)),
+        *(f"/img/level{level}.webp" for level in range(1, 31)),
+    ]
+    seen: dict[str, str] = {}
+    waiting = ["/", *images]
+    while waiting:
+        path = waiting.pop()
+        if path in seen or path.startswith("data:"):
+            continue
+        resp = client.get(path)
+        assert resp.status_code == 200, path
+        # Without this a browser could pair a new page with an old script.
+        assert resp.headers["cache-control"] == "no-cache", path
+        seen[path] = resp.headers["content-type"]
+        if seen[path].startswith("text/"):
+            waiting += [
+                urljoin(path, next(filter(None, found))) for found in reference.findall(resp.text)
+            ]
 
-    landing_css = client.get("/landing/css/style.css")
-    assert landing_css.status_code == 200
-    assert "--bg-center" in landing_css.text
-
-    redirected = client.get("/app", follow_redirects=False)
-    assert redirected.status_code == 307
-    assert redirected.headers.get("location") == "/"
-
-    css = client.get("/styles.css")
-    assert css.status_code == 200
-    assert ".progress-bar" in css.text
-    assert ".stat-card--mood" in css.text
-    assert ".student-level-label" in css.text
-    assert "/fonts/SweiGothicCJKtc-Regular.woff2" in css.text
-
-    font = client.get("/fonts/SweiGothicCJKtc-Regular.woff2")
-    assert font.status_code == 200
-    assert font.content[:4] == b"wOF2"
-
-    js = client.get("/app.js")
-    assert js.status_code == 200
-    assert "心情札記" in js.text
-    assert "student-level-label" in js.text
-    assert "renderIntro" in js.text
-    assert "intro-login" in js.text
+    assert seen["/app.js"].startswith("text/javascript")
+    assert seen["/js/report.js"].startswith("text/javascript")
+    assert seen["/img/level1.webp"] == "image/webp"
+    assert seen["/fonts/SweiGothicCJKtc-Regular.woff2"] == "font/woff2"
 
 
-def test_custom_mood_images_served(client: TestClient) -> None:
-    png_sig = b"\x89PNG\r\n\x1a\n"
-    for mood in MOODS:
-        resp = client.get(f"/img/mood-{mood}.png")
-        assert resp.status_code == 200, mood
-        assert resp.content.startswith(png_sig)
-        assert len(resp.content) > 100
+def test_unchanged_files_are_not_sent_again(client: TestClient) -> None:
+    etag = client.get("/app.js").headers["etag"]
+    assert client.get("/app.js", headers={"If-None-Match": etag}).status_code == 304
 
 
-def test_task_avatar_images_served(client: TestClient) -> None:
-    jpg_sig = b"\xff\xd8\xff"
-    for i in range(1, 10):
-        resp = client.get(f"/img/task{i}.jpg")
-        assert resp.status_code == 200, i
-        assert resp.content.startswith(jpg_sig)
-        assert len(resp.content) > 100
-
-    js = client.get("/app.js").text
-    assert "taskAvatarSrc" in js
-    assert "task1.jpg" in js
-
-
-def test_calendar_days_are_not_clickable(client: TestClient) -> None:
-    js = client.get("/app.js").text
-    assert '<div class="cal-day' in js
-    assert "data-day=" not in js
-    assert "querySelectorAll(\"[data-day]\")" not in js
-
-
-def test_mood_pick_and_save_do_not_rerender_page(client: TestClient) -> None:
-    js = client.get("/app.js").text
-    assert 'el.classList.toggle("active", on)' in js
-    assert "paintMoodWeek();" in js
-    assert 'return `/img/mood-${id}.png`' in js
-    save_block = js.split('getElementById("mood-save")')[1].split("const openAssign")[0]
-    assert "renderApp()" not in save_block
+def test_old_address_redirects_to_the_page(client: TestClient) -> None:
+    resp = client.get("/app", follow_redirects=False)
+    assert resp.status_code == 307
+    assert resp.headers["location"] == "/"
 
 
 def test_student_current_dashboard_flow(client: TestClient) -> None:

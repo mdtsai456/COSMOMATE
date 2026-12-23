@@ -14,8 +14,6 @@ def test_restart_preserves_edited_demo_case(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
 ) -> None:
     monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "persistent.db"))
-    # Exercise the demo timeline that is normally skipped in test fixtures.
-    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
 
     with TestClient(app) as client:
         parent = login(client, "parent001")

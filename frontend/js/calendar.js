@@ -1,0 +1,56 @@
+import { dateKey, deadlineKey, todayKey, WEEKDAYS } from "./dates.js";
+import { state } from "./state.js";
+
+/** The month shown, as its first day. */
+function shownMonth() {
+  const now = new Date();
+  return state.calendarMonth ?? new Date(now.getFullYear(), now.getMonth(), 1);
+}
+
+export function moveMonth(step) {
+  const month = shownMonth();
+  state.calendarMonth = new Date(month.getFullYear(), month.getMonth() + step, 1);
+}
+
+export function calendarCard() {
+  const first = shownMonth();
+  const [y, m] = [first.getFullYear(), first.getMonth()];
+  const today = todayKey();
+  const dueDays = (periodic) =>
+    new Set(
+      state.tasks
+        .filter((t) => Boolean(t.is_periodic) === periodic)
+        .map((t) => deadlineKey(t.deadline))
+    );
+  const regular = dueDays(false);
+  const periodic = dueDays(true);
+
+  const blanks = `<div class="cal-day muted"></div>`.repeat(first.getDay());
+  const days = Array.from({ length: new Date(y, m + 1, 0).getDate() }, (_, i) => {
+    const key = dateKey(new Date(y, m, i + 1));
+    const classes = [
+      "cal-day",
+      regular.has(key) && "has-deadline",
+      periodic.has(key) && "has-periodic",
+      key === today && "today",
+    ].filter(Boolean);
+    return `<div class="${classes.join(" ")}"${
+      key === today ? ' aria-current="date"' : ""
+    }>${i + 1}</div>`;
+  });
+
+  return `
+    <article class="stat-card stat-card--calendar">
+      <div class="cal-head">
+        <h3>${y}年 ${m + 1}月</h3>
+        <div class="cal-nav">
+          <button type="button" id="cal-prev" aria-label="上一月">‹</button>
+          <button type="button" id="cal-next" aria-label="下一月">›</button>
+        </div>
+      </div>
+      <div class="cal-grid">
+        ${WEEKDAYS.map((d) => `<div class="cal-dow">${d}</div>`).join("")}
+        ${blanks}${days.join("")}
+      </div>
+    </article>`;
+}
