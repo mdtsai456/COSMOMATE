@@ -17,8 +17,9 @@ Login (JWT)
 
 ## Railway 部署
 
-- 使用專案根目錄 `Dockerfile`（監聽 `$PORT`，預設 8080；並打包 frontend／schema）
+- 使用專案根目錄 `Dockerfile`（監聽 `$PORT`，預設 8080）
 - 正式服務從 GitHub 的 `main` 分支自動部署。
+- 登入憑證以環境變數 `JWT_SECRET` 簽署。未設定時每次啟動會隨機產生，重新啟動後使用者需重新登入。
 - SQLite 使用 `DATABASE_PATH=/data/app.db`，持久化磁碟掛載於 `/data`。
 
 正式服務每日台灣時間 03:00 以 SQLite 線上備份功能建立一致性副本，存放在獨立的私有 Bucket `cosmomate-sqlite-backups`。物件路徑為 `sqlite/YYYY-MM-DD.db`。服務啟動時會檢查最近一次應執行的備份，失敗時每五分鐘重試。排程需保持服務運行。
@@ -38,28 +39,28 @@ Login (JWT)
 
 ## 本機啟動
 
-在 `backend` 目錄使用專案虛擬環境（不污染本機 Python）：
+需先安裝 [uv](https://docs.astral.sh/uv/)，它會依 `uv.lock` 建立專案虛擬環境：
 
 ```powershell
 cd backend
-python -m venv .venv
-.\.venv\Scripts\python -m pip install -r requirements.txt
-.\.venv\Scripts\uvicorn app.main:app --reload --app-dir .
+uv run uvicorn app.main:app --reload
 ```
 
 開啟前端：http://127.0.0.1:8000/（同一網址：CosmoMate 開場 → 登入 → 儀表板）  
 API 文件：http://127.0.0.1:8000/docs
 
-本機預設使用 `backend/data/app.db`。啟動時會套用 `role_case_task_dbeaver.sql` 並初始化示範資料。可用環境變數 `DATABASE_PATH` 指定資料庫路徑。
+本機預設使用 `backend/data/app.db`。啟動時會套用 `backend/app/schema.sql` 並補上缺少的示範帳號與 Case。可用環境變數 `DATABASE_PATH` 指定資料庫路徑。
 
 ## 前端
 
-`frontend/` 為純 HTML／CSS／JS，由 FastAPI 同源提供：
-- `/`：單一 SPA（無 token 先 CosmoMate 開場，按登入進表單；有 token 進儀表板）
-- `frontend/landing/`：開場畫面資源（由 `app.js` 在同頁切換，不換網址）
-- `/app`：重新導向至 `/`
+`frontend/` 為純 HTML／CSS／JS（原生 ES modules，不需建置），由 FastAPI 同源提供：
+- `app.js`：進入點，決定顯示開場、登入或儀表板
+- `js/state.js`、`js/api.js`、`js/data.js`：畫面狀態、API 呼叫、資料載入
+- `js/dashboard.js`：儀表板外框，組合 `task-board`、`comments`、`calendar`、`mood-card`、`status`、`achievements`、`modals`
+- `js/report.js`、`js/dates.js`、`js/progress.js`：不碰畫面的計算
+- `img/`：所有圖片；`landing/`：開場畫面的樣式與圖片
 
-登入後為儀表板：左側篩選（未完成／已完成／Expert 指派／Parent 指派）、完成度與月曆、任務列表、通知鈴鐺紅點。Expert 左側 `+` 可新增 Case（綁定 Student + Parent）；Expert／Parent 可 Assign／Contract 任務。
+登入後為儀表板：左側切換檢視（任務清單／歷史紀錄；Expert 另有狀態追蹤，Student 另有達成成就）、完成度與月曆、任務列表、通知鈴鐺紅點。Expert 可在上方 Case 選單新增 Case（綁定 Student + Parent）；Expert／Parent 可 Assign／Contract 任務。
 
 ## Seed 帳號
 
@@ -99,11 +100,11 @@ API 文件：http://127.0.0.1:8000/docs
 
 ```powershell
 cd backend
-.\.venv\Scripts\python -m pytest tests -v
+uv run pytest
 ```
-
-只跑目前版本回歸（心情札記、自訂 emoji 圖、日曆不可點、前端殼）：
 
 ```powershell
-.\.venv\Scripts\python -m pytest tests/test_current_version.py tests/test_moods.py -v
+node --test "frontend-tests/*.test.mjs"
 ```
+
+後端測試需要 uv，前端測試需要 Node.js 22 以上。每個 PR 與 `main` 的每次更新都會在 GitHub Actions 執行這兩組測試。

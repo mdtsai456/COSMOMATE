@@ -1,31 +1,25 @@
 from __future__ import annotations
 
 from collections.abc import Generator
+from contextlib import closing
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
+from app.db import get_connection, init_db
+from app.main import app
+from app.seed import seed_accounts
+
 
 @pytest.fixture()
 def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generator[TestClient, None, None]:
-    db_path = tmp_path / "test.db"
-    monkeypatch.setenv("DATABASE_PATH", str(db_path))
-    monkeypatch.setenv("JWT_SECRET", "test-secret-at-least-32-bytes-long!!")
-
-    from app.db import init_db, get_connection
-    from seed import ensure_demo_data, seed_if_empty
-
-    init_db(str(db_path))
-    conn = get_connection(str(db_path))
-    try:
-        seed_if_empty(conn)
-        ensure_demo_data(conn)
-    finally:
-        conn.close()
-
-    from app.main import app
-
+    """A server whose demo cases exist but are still empty."""
+    monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "test.db"))
+    init_db()
+    with closing(get_connection()) as conn:
+        seed_accounts(conn)
+        conn.commit()
     with TestClient(app) as test_client:
         yield test_client
 

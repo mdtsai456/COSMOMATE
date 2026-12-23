@@ -8,14 +8,12 @@
 
 :root {
   /* Login (reference) */
-  --bg: #ececec;
   --art-bg: #e8e8e8;
   --panel: #ffffff;
   --ink: #1a1a1a;
   --muted: #8a8a8a;
   --line: #cfcfcf;
   --accent: #ff7a1a;
-  --google-bg: #f0f0f0;
   --purple: #6c3ff5;
   --orange: #ff7a1a;
   --yellow: #e8d754;
@@ -26,7 +24,6 @@
 
   /* App shell (post-login dashboard) */
   --dash-bg: #f0f1f4;
-  /*--dash-sidebar: #1f1f23;*/
   --dash-sidebar: #11365C;
   --dash-ink: #11365C;
   --dash-muted: #8a8a94;
@@ -37,23 +34,10 @@
   --dash-sky: #b8d4e8;
   --dash-coral: #ff6b4a;
   --dash-danger: #e23d3d;
-  --role-color: #11365C;
   --font-display: "Swei Gothic CJK TC", "Noto Sans TC", "Microsoft JhengHei",
     sans-serif;
   --font-body: "Swei Gothic CJK TC", "Noto Sans TC", "Microsoft JhengHei",
     sans-serif;
-}
-
-body.role-expert {
-  --role-color: #27c4e8;
-}
-
-body.role-parent {
-  --role-color: #ff4f61;
-}
-
-body.role-student {
-  --role-color: #ff9165;
 }
 
 *,
@@ -328,25 +312,11 @@ body.app-active {
   gap: 10px;
 }
 
-.brand__planet {
-  width: 36px;
-  height: 36px;
-  object-fit: contain;
-  flex-shrink: 0;
-  background: none;
-}
-
 .brand__logo {
   display: block;
   height: 28px;
   width: auto;
   background: none;
-}
-
-.brand__name {
-  font-weight: 700;
-  font-size: 0.95rem;
-  letter-spacing: -0.02em;
 }
 
 .form__title {
@@ -574,10 +544,6 @@ body.app-active {
   min-height: 100vh;
   display: grid;
   grid-template-columns: 210px 1fr;
-}
-
-.dash--no-sidebar {
-  grid-template-columns: 1fr;
 }
 
 .dash button,
@@ -1234,12 +1200,6 @@ body.app-active {
   border: 0;
 }
 
-.status-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 1rem;
-}
-
 .status-card {
   background: var(--dash-card);
   border-radius: 18px;
@@ -1248,72 +1208,9 @@ body.app-active {
   min-width: 0;
 }
 
-.status-card--wide {
-  grid-column: 1 / -1;
-}
-
-.status-card--profile {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 0.35rem;
-}
-
-.status-profile-name {
-  margin: 0;
-  font-weight: 700;
-}
-
 .status-card .stat-value {
   margin: 0.25rem 0 0.35rem;
   font-size: 2.4rem;
-}
-
-.status-metrics {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 1.15rem 1.4rem;
-  margin-top: 0.7rem;
-}
-
-.status-metrics div {
-  display: flex;
-  flex-direction: column;
-  gap: 0.12rem;
-}
-
-.status-metrics strong {
-  font-size: 1.55rem;
-}
-
-.status-metrics span {
-  color: var(--dash-muted);
-  font-size: 0.82rem;
-}
-
-.status-task-list {
-  list-style: none;
-  margin: 0.55rem 0 0;
-  padding: 0;
-  display: grid;
-  gap: 0.5rem;
-}
-
-.status-task-list li {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 0.75rem;
-  padding: 0.7rem 0.85rem;
-  border-radius: 12px;
-  background: #f6f7f9;
-}
-
-.status-task-list span {
-  color: var(--dash-muted);
-  font-size: 0.85rem;
-  white-space: nowrap;
 }
 
 @media (max-width: 1100px) {
@@ -1324,10 +1221,6 @@ body.app-active {
 
   .stat-card--mood {
     grid-column: 1 / -1;
-  }
-
-  .status-grid {
-    grid-template-columns: 1fr 1fr;
   }
 
   .status-kpi {
@@ -1353,10 +1246,6 @@ body.app-active {
 
   .stat-card--mood {
     grid-column: auto;
-  }
-
-  .status-grid {
-    grid-template-columns: 1fr;
   }
 
   .status-kpi {
@@ -1757,24 +1646,6 @@ body.app-active {
   font-weight: 800;
 }
 
-.cal-day.active {
-  background: var(--dash-ink);
-  color: #fff;
-  box-shadow: none;
-}
-
-.cal-day.active.today {
-  box-shadow: inset 0 0 0 2px var(--dash-amber);
-}
-
-.cal-day.active.has-deadline::after {
-  background: var(--dash-amber);
-}
-
-.cal-day.active.has-periodic::before {
-  background: #bde0fe;
-}
-
 .stat-card--calendar > .stat-sub {
   flex-shrink: 0;
   margin-top: 0.45rem;
@@ -1813,11 +1684,6 @@ body.app-active {
   margin: 0.35rem 0 0.7rem;
   font-size: 1rem;
   font-weight: 700;
-}
-
-.task-board[hidden],
-.task-board-title[hidden] {
-  display: none;
 }
 
 .task-list {
@@ -2442,10 +2308,6 @@ body.app-active {
 
   .dash-main {
     padding-bottom: calc(72px + env(safe-area-inset-bottom));
-  }
-
-  .dash--no-sidebar .dash-main {
-    padding-bottom: 0;
   }
 
   .dash-nav {

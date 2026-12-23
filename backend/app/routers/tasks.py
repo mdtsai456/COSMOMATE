@@ -1,291 +1,140 @@
 from __future__ import annotations
 
-from typing import Annotated, Any
+import sqlite3
+from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, HTTPException, status
 
-from app.access import can_view_case, is_case_member
-from app.auth import get_current_user
-from app.db import get_connection
-from app.notifications import notify_task_completed
+from app.access import require_assigned_task, require_role, require_task
+from app.auth import CurrentUser
+from app.db import Database
+from app.notifications import notify_case
 from app.schemas import CommentCreateRequest, CommentOut, TaskOut, TaskUpdateRequest
-from app.task_ops import (
-    fetch_task_out,
-    get_task_row_or_404,
-    mark_comments_read,
-    require_case_assigner,
-)
+from app.tasks import fetch_task
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
 
 @router.patch("/{task_id}", response_model=TaskOut)
 def update_task(
-    task_id: int,
-    body: TaskUpdateRequest,
-    user: Annotated[dict[str, Any], Depends(get_current_user)],
-) -> TaskOut:
+    task_id: int, body: TaskUpdateRequest, user: CurrentUser, conn: Database
+) -> dict[str, Any]:
     updates = body.model_dump(exclude_unset=True)
     if not updates:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="No fields to update",
-        )
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "No fields to update")
 
-    conn = get_connection()
-    try:
-        row = get_task_row_or_404(conn, task_id)
-        require_case_assigner(row, user)
+    task = require_assigned_task(conn, task_id, user)
+    if task["completed_at"] is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Cannot update a completed task")
 
-        if row["completed_at"] is not None:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Cannot update a completed task",
-            )
-
-        fields: list[str] = []
-        values: list[Any] = []
-        for key in ("title", "content", "deadline"):
-            if key in updates:
-                fields.append(f"{key} = ?")
-                values.append(updates[key])
-        fields.append("updated_at = CURRENT_TIMESTAMP")
-        values.append(task_id)
-
-        conn.execute(
-            f"UPDATE tasks SET {', '.join(fields)} WHERE task_id = ?",
-            values,
-        )
-        conn.commit()
-        updated = fetch_task_out(conn, task_id, user["user_id"])
-    finally:
-        conn.close()
-
-    return TaskOut(**dict(updated))
+    # The column names are the fields of TaskUpdateRequest.
+    columns = ", ".join(f"{name} = :{name}" for name in updates)
+    conn.execute(
+        f"UPDATE tasks SET {columns}, updated_at = CURRENT_TIMESTAMP WHERE task_id = :task_id",
+        {**updates, "task_id": task_id},
+    )
+    conn.commit()
+    return fetch_task(conn, user["user_id"], task_id)
 
 
 @router.delete("/{task_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_task(
-    task_id: int,
-    user: Annotated[dict[str, Any], Depends(get_current_user)],
-) -> None:
-    conn = get_connection()
-    try:
-        row = get_task_row_or_404(conn, task_id)
-        require_case_assigner(row, user)
-        conn.execute("DELETE FROM tasks WHERE task_id = ?", (task_id,))
-        conn.commit()
-    finally:
-        conn.close()
+def delete_task(task_id: int, user: CurrentUser, conn: Database) -> None:
+    require_assigned_task(conn, task_id, user)
+    conn.execute("DELETE FROM tasks WHERE task_id = ?", (task_id,))
+    conn.commit()
 
 
 @router.post("/{task_id}/complete", response_model=TaskOut)
-def complete_task(
-    task_id: int,
-    user: Annotated[dict[str, Any], Depends(get_current_user)],
-) -> TaskOut:
-    conn = get_connection()
-    try:
-        row = get_task_row_or_404(conn, task_id)
+def complete_task(task_id: int, user: CurrentUser, conn: Database) -> dict[str, Any]:
+    task = require_task(conn, task_id, user)
+    require_role(user, "Student", detail="Only the case Student can complete this task")
 
-        case_like = {
-            "student_id": row["student_id"],
-            "parent_id": row["parent_id"],
-            "expert_id": row["expert_id"],
-        }
-        if not is_case_member(case_like, user):
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
-
-        if user["role"] != "Student" or user["user_id"] != row["student_id"]:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Only the case Student can complete this task",
-            )
-
-        # The UPDATE itself decides who completed the task, so simultaneous requests notify once.
-        completed = conn.execute(
-            """
-            UPDATE tasks
-            SET completed_at = CURRENT_TIMESTAMP,
-                updated_at = CURRENT_TIMESTAMP
-            WHERE task_id = ?
-              AND completed_at IS NULL
-            """,
-            (task_id,),
-        )
-        if completed.rowcount == 0:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Task already completed",
-            )
-        notify_task_completed(
-            conn,
-            case_id=int(row["case_id"]),
-            task_id=task_id,
-            student_id=int(row["student_id"]),
-            parent_id=int(row["parent_id"]),
-            expert_id=int(row["expert_id"]),
-        )
-        conn.commit()
-        updated = fetch_task_out(conn, task_id, user["user_id"])
-    finally:
-        conn.close()
-
-    return TaskOut(**dict(updated))
+    # The UPDATE itself decides who completed the task, so simultaneous requests notify once.
+    completed = conn.execute(
+        """
+        UPDATE tasks
+        SET completed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+        WHERE task_id = ? AND completed_at IS NULL
+        """,
+        (task_id,),
+    )
+    if completed.rowcount == 0:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Task already completed")
+    notify_case(conn, "task_completed", task, [task_id], user["user_id"])
+    conn.commit()
+    return fetch_task(conn, user["user_id"], task_id)
 
 
-COMMENT_SELECT_SQL = """
-    SELECT
-        tc.comment_id,
-        tc.task_id,
-        tc.parent_comment_id,
-        tc.author_id,
-        u.display_name AS author_name,
-        u.role AS author_role,
-        tc.content,
-        tc.created_at
-    FROM task_comments tc
-    JOIN users u ON u.user_id = tc.author_id
-"""
+def _fetch_comments(conn: sqlite3.Connection, task_id: int) -> dict[int, dict[str, Any]]:
+    """The task's comments by id, oldest first, each reply also listed under its parent."""
+    rows = conn.execute(
+        """
+        SELECT tc.*, u.display_name AS author_name, u.role AS author_role
+        FROM task_comments tc
+        JOIN users u ON u.user_id = tc.author_id
+        WHERE tc.task_id = ?
+        ORDER BY tc.comment_id
+        """,
+        (task_id,),
+    )
+    comments = {row["comment_id"]: {**dict(row), "replies": []} for row in rows}
+    for comment in comments.values():
+        if comment["parent_comment_id"] is not None:
+            comments[comment["parent_comment_id"]]["replies"].append(comment)
+    return comments
 
 
-def _case_like(row: Any) -> dict[str, Any]:
-    return {
-        "student_id": row["student_id"],
-        "parent_id": row["parent_id"],
-        "expert_id": row["expert_id"],
-    }
-
-
-def _require_comment_viewer(row: Any, user: dict[str, Any]) -> None:
-    if not can_view_case(_case_like(row), user):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
-
-
-def _require_comment_writer(row: Any, user: dict[str, Any]) -> None:
-    _require_comment_viewer(row, user)
-    if user["role"] not in ("Expert", "Parent"):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only Expert and Parent can comment",
-        )
-
-
-def _row_to_comment(row: Any, replies: list[CommentOut] | None = None) -> CommentOut:
-    return CommentOut(
-        comment_id=row["comment_id"],
-        task_id=row["task_id"],
-        parent_comment_id=row["parent_comment_id"],
-        author_id=row["author_id"],
-        author_name=row["author_name"],
-        author_role=row["author_role"],
-        content=row["content"],
-        created_at=row["created_at"],
-        replies=replies or [],
+def _mark_comments_read(conn: sqlite3.Connection, task_id: int, user_id: int) -> None:
+    conn.execute(
+        """
+        INSERT INTO task_comment_reads (user_id, task_id, last_read_comment_id)
+        SELECT ?, ?, COALESCE(MAX(comment_id), 0)
+        FROM task_comments
+        WHERE task_id = ?
+        ON CONFLICT (user_id, task_id) DO UPDATE SET
+            last_read_comment_id = excluded.last_read_comment_id
+        """,
+        (user_id, task_id, task_id),
     )
 
 
-def _fetch_comment_thread(conn: Any, task_id: int) -> list[CommentOut]:
-    rows = conn.execute(
-        COMMENT_SELECT_SQL + " WHERE tc.task_id = ? ORDER BY tc.comment_id ASC",
-        (task_id,),
-    ).fetchall()
-    items = [_row_to_comment(r) for r in rows]
-    by_id = {c.comment_id: c for c in items}
-    roots: list[CommentOut] = []
-    for comment in items:
-        if comment.parent_comment_id is None:
-            roots.append(comment)
-            continue
-        parent = by_id.get(comment.parent_comment_id)
-        if parent is None:
-            roots.append(comment)
-        else:
-            parent.replies.append(comment)
-    return roots
-
-
-def _fetch_comment_out(conn: Any, comment_id: int) -> CommentOut:
-    row = conn.execute(
-        COMMENT_SELECT_SQL + " WHERE tc.comment_id = ?",
-        (comment_id,),
-    ).fetchone()
-    if row is None:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to load comment",
-        )
-    return _row_to_comment(row)
-
-
 @router.get("/{task_id}/comments", response_model=list[CommentOut])
-def list_comments(
-    task_id: int,
-    user: Annotated[dict[str, Any], Depends(get_current_user)],
-) -> list[CommentOut]:
-    conn = get_connection()
-    try:
-        row = get_task_row_or_404(conn, task_id)
-        _require_comment_viewer(row, user)
-        mark_comments_read(conn, task_id, user["user_id"])
-        conn.commit()
-        return _fetch_comment_thread(conn, task_id)
-    finally:
-        conn.close()
+def list_comments(task_id: int, user: CurrentUser, conn: Database) -> list[dict[str, Any]]:
+    require_task(conn, task_id, user)
+    _mark_comments_read(conn, task_id, user["user_id"])
+    conn.commit()
+    comments = _fetch_comments(conn, task_id).values()
+    return [comment for comment in comments if comment["parent_comment_id"] is None]
 
 
 @router.post(
-    "/{task_id}/comments",
-    response_model=CommentOut,
-    status_code=status.HTTP_201_CREATED,
+    "/{task_id}/comments", response_model=CommentOut, status_code=status.HTTP_201_CREATED
 )
 def create_comment(
-    task_id: int,
-    body: CommentCreateRequest,
-    user: Annotated[dict[str, Any], Depends(get_current_user)],
-) -> CommentOut:
+    task_id: int, body: CommentCreateRequest, user: CurrentUser, conn: Database
+) -> dict[str, Any]:
     content = body.content.strip()
     if not content:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="content cannot be empty",
-        )
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "content cannot be empty")
 
-    conn = get_connection()
-    try:
-        row = get_task_row_or_404(conn, task_id)
-        _require_comment_writer(row, user)
+    require_task(conn, task_id, user)
+    require_role(user, "Expert", "Parent", detail="Only Expert and Parent can comment")
+    if body.parent_comment_id is not None:
+        parent = _fetch_comments(conn, task_id).get(body.parent_comment_id)
+        if parent is None:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Reply target not found")
+        if parent["parent_comment_id"] is not None:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST, "Can only reply to a top-level comment"
+            )
 
-        parent_id = body.parent_comment_id
-        if parent_id is not None:
-            parent = conn.execute(
-                """
-                SELECT comment_id, task_id, parent_comment_id
-                FROM task_comments
-                WHERE comment_id = ?
-                """,
-                (parent_id,),
-            ).fetchone()
-            if parent is None or int(parent["task_id"]) != task_id:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Reply target not found",
-                )
-            if parent["parent_comment_id"] is not None:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Can only reply to a top-level comment",
-                )
-
-        cur = conn.execute(
-            """
-            INSERT INTO task_comments (task_id, parent_comment_id, author_id, content)
-            VALUES (?, ?, ?, ?)
-            """,
-            (task_id, parent_id, user["user_id"], content),
-        )
-        mark_comments_read(conn, task_id, user["user_id"])
-        conn.commit()
-        return _fetch_comment_out(conn, int(cur.lastrowid))
-    finally:
-        conn.close()
+    created = conn.execute(
+        """
+        INSERT INTO task_comments (task_id, parent_comment_id, author_id, content)
+        VALUES (?, ?, ?, ?)
+        """,
+        (task_id, body.parent_comment_id, user["user_id"], content),
+    )
+    _mark_comments_read(conn, task_id, user["user_id"])
+    conn.commit()
+    return _fetch_comments(conn, task_id)[created.lastrowid]

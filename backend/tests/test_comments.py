@@ -137,17 +137,3 @@ def test_outsider_cannot_see_comments(client: TestClient) -> None:
         headers=auth_header(other),
     )
     assert hidden.status_code == 404
-
-
-def test_comment_button_in_frontend(client: TestClient) -> None:
-    js = client.get("/app.js").text
-    assert 'data-comments="' in js
-    assert "task-comment-icon" in js
-    assert "task-comment-badge" in js
-    assert "task-comments" in js
-    assert "僅供閱讀，無法留言或回覆。" in js
-    css = client.get("/styles.css").text
-    assert ".task-comment-icon" in css
-    assert ".task-comment-badge" in css
-    assert ".task-comments" in css
-    assert ".comment-replies" in css

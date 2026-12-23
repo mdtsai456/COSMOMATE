@@ -1,8 +1,7 @@
 [project]
 name = "backend"
 version = "0.1.0"
-description = "Add your description here"
-readme = "README.md"
+description = "CosmoMate task assignment and mood journal for experts, parents and students"
 requires-python = ">=3.12"
 dependencies = [
     "bcrypt>=5.0.0",

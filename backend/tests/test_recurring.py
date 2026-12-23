@@ -51,16 +51,6 @@ def test_recurring_plan_creates_periodic_tasks(client: TestClient) -> None:
     assert all("一週" not in (t["content"] or "") for t in tasks)
 
 
-def test_recurring_plan_in_frontend(client: TestClient) -> None:
-    js = client.get("/app.js").text
-    assert "週期性計畫" in js
-    assert "一天多久" in js
-    assert "has-periodic" in js
-    css = client.get("/styles.css").text
-    assert ".has-periodic" in css
-    assert "#8ecae6" in css
-
-
 def test_recurring_tasks_keep_their_content(client: TestClient) -> None:
     resp = _assign_recurring(client, {"title": "專注訓練", "content": "先關掉手機"})
     assert resp.status_code == 200, resp.text

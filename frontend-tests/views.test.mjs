@@ -1,0 +1,77 @@
+/** The parts of the page that are built from the state, without a browser. */
+
+import assert from "node:assert/strict";
+import { beforeEach, test } from "node:test";
+
+globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+
+const { calendarCard, moveMonth } = await import("../frontend/js/calendar.js");
+const { commentPanel } = await import("../frontend/js/comments.js");
+const { moodCard } = await import("../frontend/js/mood-card.js");
+const { todayKey } = await import("../frontend/js/dates.js");
+const { clearSession, state } = await import("../frontend/js/state.js");
+
+const comment = {
+  comment_id: 1,
+  parent_comment_id: null,
+  author_role: "Expert",
+  author_name: "專家 A",
+  content: `<img src=x onerror="alert(1)">`,
+  created_at: "2026-12-23 11:27:38",
+  replies: [],
+};
+
+beforeEach(() => {
+  clearSession();
+  state.selectedCaseId = 1;
+});
+
+test("students can read comments but not write any", () => {
+  state.comments = [comment];
+  state.user = { role: "Student" };
+  assert.match(commentPanel(), /僅供閱讀，無法留言或回覆。/);
+  assert.doesNotMatch(commentPanel(), /<form|data-action="reply"/);
+
+  state.user = { role: "Parent" };
+  assert.match(commentPanel(), /<form/);
+  assert.match(commentPanel(), /data-action="reply"/);
+});
+
+test("what people write is shown as text, never as HTML", () => {
+  state.user = { role: "Parent" };
+  state.comments = [comment];
+  assert.doesNotMatch(commentPanel(), /<img/);
+});
+
+test("the calendar marks one-off and periodic deadlines, and its days are not buttons", () => {
+  state.calendarMonth = new Date(2026, 1, 1);
+  state.tasks = [
+    { deadline: "2026-02-03", is_periodic: 0 },
+    { deadline: "2026-02-04", is_periodic: 1 },
+    { deadline: "2026-03-05", is_periodic: 0 },
+  ];
+  const html = calendarCard();
+  assert.match(html, /2026年 2月/);
+  assert.match(html, /<div class="cal-day has-deadline">3<\/div>/);
+  assert.match(html, /<div class="cal-day has-periodic">4<\/div>/);
+  assert.match(html, /<div class="cal-day">5<\/div>/);
+  assert.match(html, /<div class="cal-day">28<\/div>\s*<\/div>/);
+});
+
+test("the calendar moves across the end of a year", () => {
+  state.calendarMonth = new Date(2026, 11, 1);
+  moveMonth(1);
+  assert.match(calendarCard(), /2027年 1月/);
+});
+
+test("an unsaved mood note survives rendering again, but not switching case", () => {
+  state.user = { role: "Student" };
+  state.moods = [{ entry_date: todayKey(), mood: "calm", note: "已儲存" }];
+  assert.match(moodCard(), />已儲存<\/textarea>/);
+
+  state.moodNote = "打到一半";
+  assert.match(moodCard(), />打到一半<\/textarea>/);
+
+  state.selectedCaseId = 2;
+  assert.match(moodCard(), />已儲存<\/textarea>/);
+});

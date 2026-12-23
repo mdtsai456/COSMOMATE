@@ -1,105 +1,64 @@
 from __future__ import annotations
 
-from typing import Annotated, Any
+import json
+from typing import Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter
 
-from app.auth import get_current_user
-from app.db import get_connection
-from app.schemas import (
-    NotificationOut,
-    NotificationsReadRequest,
-    UnreadCountOut,
-)
+from app.auth import CurrentUser
+from app.db import Database
+from app.schemas import NotificationOut, NotificationsReadRequest, UnreadCountOut
 
 router = APIRouter(prefix="/notifications", tags=["notifications"])
 
 
 @router.get("", response_model=list[NotificationOut])
 def list_notifications(
-    user: Annotated[dict[str, Any], Depends(get_current_user)],
-    unread_only: Annotated[bool, Query()] = False,
-) -> list[NotificationOut]:
-    sql = """
+    user: CurrentUser, conn: Database, unread_only: bool = False
+) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        """
         SELECT
-            n.notification_id,
-            n.type,
-            n.task_id,
-            n.case_id,
-            n.actor_id,
+            n.*,
             a.display_name AS actor_name,
             a.role AS actor_role,
-            t.title AS task_title,
-            n.is_read,
-            n.created_at
+            t.title AS task_title
         FROM notifications n
         JOIN users a ON a.user_id = n.actor_id
         JOIN tasks t ON t.task_id = n.task_id
-        WHERE n.user_id = ?
-    """
-    params: list[Any] = [user["user_id"]]
-    if unread_only:
-        sql += " AND n.is_read = 0"
-    sql += " ORDER BY n.notification_id DESC LIMIT 100"
-
-    conn = get_connection()
-    try:
-        rows = conn.execute(sql, params).fetchall()
-    finally:
-        conn.close()
-
-    return [NotificationOut(**dict(r)) for r in rows]
+        WHERE n.user_id = ? AND (n.is_read = 0 OR NOT ?)
+        ORDER BY n.notification_id DESC
+        LIMIT 100
+        """,
+        (user["user_id"], unread_only),
+    )
+    return [dict(row) for row in rows]
 
 
-@router.get("/unread-count", response_model=UnreadCountOut)
-def unread_count(
-    user: Annotated[dict[str, Any], Depends(get_current_user)],
-) -> UnreadCountOut:
-    conn = get_connection()
-    try:
-        row = conn.execute(
-            """
-            SELECT COUNT(*) AS cnt
-            FROM notifications
-            WHERE user_id = ? AND is_read = 0
-            """,
-            (user["user_id"],),
-        ).fetchone()
-    finally:
-        conn.close()
-    return UnreadCountOut(count=int(row["cnt"] if row else 0))
+@router.get("/unread-count")
+def unread_count(user: CurrentUser, conn: Database) -> UnreadCountOut:
+    (count,) = conn.execute(
+        "SELECT COUNT(*) FROM notifications WHERE user_id = ? AND is_read = 0",
+        (user["user_id"],),
+    ).fetchone()
+    return UnreadCountOut(count=count)
 
 
 @router.post("/read")
 def mark_notifications_read(
-    body: NotificationsReadRequest,
-    user: Annotated[dict[str, Any], Depends(get_current_user)],
+    body: NotificationsReadRequest, user: CurrentUser, conn: Database
 ) -> dict[str, int]:
-    conn = get_connection()
-    try:
-        if body.ids is not None:
-            placeholders = ",".join("?" for _ in body.ids)
-            cur = conn.execute(
-                f"""
-                UPDATE notifications
-                SET is_read = 1
-                WHERE user_id = ?
-                  AND is_read = 0
-                  AND notification_id IN ({placeholders})
-                """,
-                (user["user_id"], *body.ids),
-            )
-        else:
-            cur = conn.execute(
-                """
-                UPDATE notifications
-                SET is_read = 1
-                WHERE user_id = ? AND is_read = 0
-                """,
-                (user["user_id"],),
-            )
-        conn.commit()
-        updated = cur.rowcount
-    finally:
-        conn.close()
-    return {"updated": int(updated)}
+    """Mark the given notifications as read, or all of them when no ids are given."""
+    ids = None if body.ids is None else json.dumps(body.ids)
+    updated = conn.execute(
+        """
+        UPDATE notifications
+        SET is_read = 1
+        WHERE user_id = :user_id
+          AND is_read = 0
+          AND (:ids IS NULL OR notification_id IN (SELECT value FROM json_each(:ids)))
+        """,
+        {"user_id": user["user_id"], "ids": ids},
+    ).rowcount
+    conn.commit()
+    return {"updated": updated}
