@@ -33,17 +33,23 @@ def expand_recurring_dates(start: date, times_per_week: int, weeks: int) -> list
 
 
 def expand_recurring_tasks(template: TaskItemIn, plan: RecurringPlanIn) -> list[tuple[str, str | None, str, int]]:
-    start = parse_start_date(template.deadline)
-    dates = expand_recurring_dates(start, plan.times_per_week, plan.weeks)
+    try:
+        start = parse_start_date(template.deadline)
+        dates = expand_recurring_dates(start, plan.times_per_week, plan.weeks)
+    except (ValueError, OverflowError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Start date is not a valid date",
+        ) from exc
     total = len(dates)
     duration = plan.daily_duration.strip()
     rows: list[tuple[str, str | None, str, int]] = []
     for index, day in enumerate(dates, start=1):
-        note = f"每次 {duration}（第 {index}/{total} 次）"
+        session = f"每次 {duration}（第 {index}/{total} 次）"
         rows.append(
             (
                 template.title,
-                note,
+                f"{template.content}\n{session}" if template.content else session,
                 f"{day.isoformat()} 18:00:00",
                 1,
             )

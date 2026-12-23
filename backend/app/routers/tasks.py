@@ -102,13 +102,8 @@ def complete_task(
                 detail="Only the case Student can complete this task",
             )
 
-        if row["completed_at"] is not None:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Task already completed",
-            )
-
-        conn.execute(
+        # The UPDATE itself decides who completed the task, so simultaneous requests notify once.
+        completed = conn.execute(
             """
             UPDATE tasks
             SET completed_at = CURRENT_TIMESTAMP,
@@ -118,6 +113,11 @@ def complete_task(
             """,
             (task_id,),
         )
+        if completed.rowcount == 0:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Task already completed",
+            )
         notify_task_completed(
             conn,
             case_id=int(row["case_id"]),

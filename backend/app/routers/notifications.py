@@ -77,7 +77,7 @@ def mark_notifications_read(
 ) -> dict[str, int]:
     conn = get_connection()
     try:
-        if body.ids:
+        if body.ids is not None:
             placeholders = ",".join("?" for _ in body.ids)
             cur = conn.execute(
                 f"""

@@ -301,3 +301,12 @@ def test_student_cannot_clear_case_history(client: TestClient) -> None:
 
     resp = client.delete(f"/cases/{case_id}/tasks", headers=auth_header(student))
     assert resp.status_code == 403
+
+
+def test_update_rejects_null_title(client: TestClient) -> None:
+    expert = login(client, "expert001")
+    task_id = _create_task(client, expert, _case_id(client, expert))
+    resp = client.patch(
+        f"/tasks/{task_id}", headers=auth_header(expert), json={"title": None}
+    )
+    assert resp.status_code == 422

@@ -890,8 +890,31 @@ body.app-active {
   align-content: start;
 }
 
+/* Fixed above modals, so a failed action is seen wherever the page is scrolled. */
+.dash-body > .error {
+  position: fixed;
+  top: 1rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 50;
+  max-width: calc(100vw - 2rem);
+  min-height: 0;
+  padding: 0.65rem 1.1rem;
+  border-radius: 12px;
+  background: var(--dash-card);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+}
+
 .dash-body > .error:empty {
   display: none;
+}
+
+.offline {
+  min-height: 100vh;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 1rem;
 }
 
 .dash-stats {
