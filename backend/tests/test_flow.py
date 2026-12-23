@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+
 from fastapi.testclient import TestClient
 
 from tests.conftest import auth_header, login, primary_case_id
@@ -147,3 +149,28 @@ def test_parent_can_assign_contract(client: TestClient) -> None:
     )
     assert resp.status_code == 200
     assert resp.json()["tasks"][0]["assigned_by_role"] == "Parent"
+
+
+def test_simultaneous_completes_succeed_once(client: TestClient) -> None:
+    expert_token = login(client, "expert001")
+    parent_token = login(client, "parent001")
+    student_token = login(client, "student001")
+    case_id = primary_case_id(client, expert_token)
+    assign = client.post(
+        f"/cases/{case_id}/assignments",
+        headers=auth_header(expert_token),
+        json={"tasks": [{"title": "連點"}]},
+    )
+    task_id = assign.json()["tasks"][0]["task_id"]
+
+    def complete(_: int) -> int:
+        return client.post(
+            f"/tasks/{task_id}/complete", headers=auth_header(student_token)
+        ).status_code
+
+    with ThreadPoolExecutor(6) as pool:
+        statuses = sorted(pool.map(complete, range(6)))
+
+    assert statuses == [200, 409, 409, 409, 409, 409]
+    notifications = client.get("/notifications", headers=auth_header(parent_token)).json()
+    assert [n["type"] for n in notifications if n["task_id"] == task_id].count("task_completed") == 1

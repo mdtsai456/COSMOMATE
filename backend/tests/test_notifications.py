@@ -102,3 +102,19 @@ def test_mark_notifications_read(client: TestClient) -> None:
         headers=auth_header(student),
     ).json()["count"]
     assert count_after == 0
+
+
+def test_reading_no_ids_marks_nothing_read(client: TestClient) -> None:
+    expert = login(client, "expert001")
+    student = login(client, "student001")
+    assigned = client.post(
+        f"/cases/{primary_case_id(client, expert)}/assignments",
+        headers=auth_header(expert),
+        json={"tasks": [{"title": "未讀任務"}]},
+    )
+    assert assigned.status_code == 200, assigned.text
+
+    resp = client.post("/notifications/read", headers=auth_header(student), json={"ids": []})
+    assert resp.json() == {"updated": 0}
+    unread = client.get("/notifications/unread-count", headers=auth_header(student))
+    assert unread.json() == {"count": 1}

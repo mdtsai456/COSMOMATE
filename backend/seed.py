@@ -75,14 +75,14 @@ def _create_case_if_missing(
     parent_id: int,
     expert_id: int,
 ) -> int | None:
-    """Return the new case ID only when this call created the case."""
+    """Return the new case ID only when this student and parent had no case yet."""
     created = conn.execute(
         """
         INSERT INTO cases (case_name, student_id, parent_id, expert_id, status)
-        SELECT ?, ?, ?, ?, 'active'
-        WHERE NOT EXISTS (SELECT 1 FROM cases WHERE case_name = ?)
+        VALUES (?, ?, ?, ?, 'active')
+        ON CONFLICT (student_id, parent_id) DO NOTHING
         """,
-        (case_name, student_id, parent_id, expert_id, case_name),
+        (case_name, student_id, parent_id, expert_id),
     )
     return created.lastrowid if created.rowcount else None
 
@@ -287,7 +287,7 @@ def _seed_new_s001(
             comment_task_id,
             expert_id,
             "這次有把情緒寫具體，很好。下次可以再補上當時發生什麼事。",
-            stamp(today - timedelta(days=2), "20:05:00"),
+            stamp(today - timedelta(days=2), "12:05:00"),  # UTC, 20:05 in Taiwan
         ),
     )
     parent_comment_id = int(cur.lastrowid)
@@ -301,7 +301,7 @@ def _seed_new_s001(
             parent_comment_id,
             parent_id,
             "我們晚上有一起看他寫的內容，他比較願意講了。",
-            stamp(today - timedelta(days=1), "21:40:00"),
+            stamp(today - timedelta(days=1), "13:40:00"),  # UTC, 21:40 in Taiwan
         ),
     )
 

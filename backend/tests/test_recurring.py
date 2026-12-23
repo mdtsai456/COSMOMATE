@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
+import pytest
 from fastapi.testclient import TestClient
+from httpx import Response
 
 from app.routers.assignments import expand_recurring_dates
 from tests.conftest import auth_header, login, primary_case_id
@@ -57,3 +59,29 @@ def test_recurring_plan_in_frontend(client: TestClient) -> None:
     css = client.get("/styles.css").text
     assert ".has-periodic" in css
     assert "#8ecae6" in css
+
+
+def test_recurring_tasks_keep_their_content(client: TestClient) -> None:
+    resp = _assign_recurring(client, {"title": "專注訓練", "content": "先關掉手機"})
+    assert resp.status_code == 200, resp.text
+    assert [t["content"] for t in resp.json()["tasks"]] == [
+        "先關掉手機\n每次 30分鐘（第 2/2 次）",
+        "先關掉手機\n每次 30分鐘（第 1/2 次）",
+    ]
+
+
+@pytest.mark.parametrize("start", ["2026-13-45", "9999-12-31"])
+def test_recurring_rejects_impossible_dates(client: TestClient, start: str) -> None:
+    assert _assign_recurring(client, {"title": "專注訓練", "deadline": start}).status_code == 422
+
+
+def _assign_recurring(client: TestClient, task: dict[str, str]) -> Response:
+    expert = login(client, "expert001")
+    return client.post(
+        f"/cases/{primary_case_id(client, expert)}/assignments",
+        headers=auth_header(expert),
+        json={
+            "tasks": [task],
+            "recurring": {"daily_duration": "30分鐘", "times_per_week": 1, "weeks": 2},
+        },
+    )

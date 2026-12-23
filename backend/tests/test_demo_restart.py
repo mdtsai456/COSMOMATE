@@ -44,3 +44,16 @@ def test_restart_preserves_edited_demo_case(
     with TestClient(app), closing(get_connection()) as conn:
         assert conn.execute("SELECT * FROM tasks ORDER BY task_id").fetchall() == tasks
         assert conn.execute("SELECT * FROM notifications ORDER BY notification_id").fetchall() == notifications
+
+
+def test_restart_survives_a_renamed_demo_case(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "persistent.db"))
+    with TestClient(app), closing(get_connection()) as conn:
+        conn.execute("UPDATE cases SET case_name = '新名稱' WHERE case_name = 'Case-S002'")
+        conn.commit()
+        cases = conn.execute("SELECT * FROM cases ORDER BY case_id").fetchall()
+
+    with TestClient(app), closing(get_connection()) as conn:
+        assert conn.execute("SELECT * FROM cases ORDER BY case_id").fetchall() == cases

@@ -47,8 +47,8 @@
     { id: "angry", label: "生氣" },
   ];
 
-  const state = {
-    token: localStorage.getItem(TOKEN_KEY) || "",
+  const signedOutState = () => ({
+    token: "",
     user: null,
     cases: [],
     selectedCaseId: null,
@@ -56,7 +56,7 @@
     moods: [],
     moodPick: null,
     moodNote: "",
-    moodDraftDate: null,
+    moodDraftKey: null,
     filter: "open",
     error: "",
     showAssign: false,
@@ -78,6 +78,11 @@
     statusRangeDays: 14,
     appEntered: false,
     sidebarOpen: false,
+  });
+
+  const state = {
+    ...signedOutState(),
+    token: localStorage.getItem(TOKEN_KEY) || "",
   };
 
   function assignLabel(role) {
@@ -98,10 +103,16 @@
       "Content-Type": "application/json",
       ...(options.headers || {}),
     };
-    if (state.token) {
-      headers.Authorization = `Bearer ${state.token}`;
+    const { token } = state;
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
     }
     const resp = await fetch(path, { ...options, headers });
+    if (resp.status === 401 && token && token === state.token) {
+      const message = "登入已失效，請重新登入";
+      endSession(message);
+      throw new Error(message);
+    }
     if (resp.status === 204) {
       return null;
     }
@@ -120,9 +131,7 @@
           : Array.isArray(detail)
             ? detail.map((d) => d.msg || JSON.stringify(d)).join("; ")
             : `請求失敗 (${resp.status})`;
-      const err = new Error(message);
-      err.status = resp.status;
-      throw err;
+      throw new Error(message);
     }
     return data;
   }
@@ -131,6 +140,29 @@
     state.error = message || "";
     const el = document.querySelector("[data-error]");
     if (el) el.textContent = state.error;
+  }
+
+  /** Run a button's request, ignoring further clicks until it settles. */
+  async function submitOnce(button, request) {
+    if (button.disabled) return;
+    button.disabled = true;
+    setError("");
+    try {
+      await request();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  function endSession(message = "") {
+    clearInterval(state._pollTimer);
+    document.removeEventListener("pointerdown", state._notifOutsideClose, true);
+    Object.assign(state, signedOutState());
+    localStorage.removeItem(TOKEN_KEY);
+    renderLogin();
+    setError(message);
   }
 
   function ensureCalMonth() {
@@ -152,10 +184,19 @@
       renderApp();
       startPolling();
     } catch {
-      state.token = "";
-      localStorage.removeItem(TOKEN_KEY);
-      renderIntro();
+      // An expired login has already returned to the login page; anything else can be retried.
+      if (state.token) renderOffline();
     }
+  }
+
+  function renderOffline() {
+    root.innerHTML = `
+      <main class="offline" role="alert">
+        <p>暫時無法連線，請稍後再試。</p>
+        <button type="button" class="dash-btn" id="offline-retry">重試</button>
+      </main>
+    `;
+    document.getElementById("offline-retry").addEventListener("click", bootstrap);
   }
 
   function renderIntro() {
@@ -262,7 +303,6 @@
     ]);
     state.tasks = tasks;
     state.moods = Array.isArray(moods) ? moods : [];
-    state.moodDraftDate = null;
   }
 
   async function refreshUnread() {
@@ -277,43 +317,36 @@
         return true;
       }
     } catch {
-      state.unreadCount = 0;
+      /* keep the last known count until the next poll */
     }
     return false;
   }
 
   function startPolling() {
-    if (state._pollTimer) clearInterval(state._pollTimer);
+    clearInterval(state._pollTimer);
+    let renderDue = false;
     state._pollTimer = setInterval(async () => {
-      if (!state.token || !state.user) return;
-      try {
-        const changed = await refreshUnread();
-        if (changed && !state.showAssign && !state.editingTaskId && !state.commentTaskId) {
-          renderApp();
-        } else {
-          const badge = document.querySelector(".dash-badge");
-          const btn = document.getElementById("notif-btn");
-          if (btn) {
-            const existing = btn.querySelector(".dash-badge");
-            if (state.unreadCount > 0) {
-              const text = state.unreadCount > 99 ? "99+" : String(state.unreadCount);
-              if (existing) existing.textContent = text;
-              else {
-                const span = document.createElement("span");
-                span.className = "dash-badge";
-                span.textContent = text;
-                btn.appendChild(span);
-              }
-            } else if (existing) {
-              existing.remove();
-            }
-          }
-          void badge;
-        }
-      } catch {
-        /* ignore poll errors */
+      renderDue = (await refreshUnread()) || renderDue;
+      if (!state.user) return;
+      // Rendering replaces the page, so wait until nothing is being filled in.
+      if (renderDue && !root.querySelector("form, .modal, textarea:focus")) {
+        renderDue = false;
+        renderApp();
+      } else {
+        paintUnreadBadge();
       }
     }, 8000);
+  }
+
+  function unreadBadgeHtml() {
+    if (!state.unreadCount) return "";
+    return `<span class="dash-badge">${state.unreadCount > 99 ? "99+" : state.unreadCount}</span>`;
+  }
+
+  function paintUnreadBadge() {
+    const btn = document.getElementById("notif-btn");
+    btn?.querySelector(".dash-badge")?.remove();
+    btn?.insertAdjacentHTML("beforeend", unreadBadgeHtml());
   }
 
   async function loadNotifications() {
@@ -343,9 +376,10 @@
   }
 
   function syncMoodDraft(viewDate) {
-    if (state.moodDraftDate === viewDate) return;
+    const key = `${state.selectedCaseId}:${viewDate}`;
+    if (state.moodDraftKey === key) return;
     const entry = state.moods.find((m) => m.entry_date === viewDate);
-    state.moodDraftDate = viewDate;
+    state.moodDraftKey = key;
     state.moodPick = entry?.mood || null;
     state.moodNote = entry?.note || "";
   }
@@ -505,16 +539,6 @@
     if (t.completed_at) return true;
     const done = t.is_done;
     return done === true || done === 1 || done === "1";
-  }
-
-  function periodicContentPreview(content) {
-    const text = String(content || "").replace(/\s+/g, " ").trim();
-    const duration = text.match(/每次\s*([^，,（(]+)/);
-    const session = text.match(/（第\s*\d+(?:\/\d+)?\s*次）/);
-    if (duration && session) {
-      return `每次 ${duration[1].trim()}${session[0]}`;
-    }
-    return text;
   }
 
   const TASK_AVATARS = [
@@ -687,9 +711,8 @@
   }
 
   function deltaChip(delta, { invert = false, asPct = false } = {}) {
-    if (delta == null || Number.isNaN(delta) || Math.abs(delta) < 0.015) {
-      return `<span class="status-delta is-flat">持平</span>`;
-    }
+    if (delta == null) return `<span class="status-delta is-flat">無前期資料</span>`;
+    if (Math.abs(delta) < 0.015) return `<span class="status-delta is-flat">持平</span>`;
     const down = delta < 0;
     const bad = invert ? !down : down;
     const abs = asPct
@@ -700,6 +723,10 @@
     } ${abs}</span>`;
   }
 
+  function difference(now, before) {
+    return now == null || before == null ? null : now - before;
+  }
+
   function windowTaskRate(keys) {
     const set = new Set(keys);
     const due = state.tasks.filter((t) => set.has(deadlineDateKey(t.deadline)));
@@ -707,119 +734,84 @@
     return due.filter((t) => isTaskDone(t)).length / due.length;
   }
 
+  function negativeRatio(scores) {
+    return scores.length ? scores.filter((n) => n < 0).length / scores.length : null;
+  }
+
+  /** How often a negative entry is followed by a non-negative one. */
+  function recoveryRate(scores) {
+    const next = scores.slice(1).filter((_, i) => scores[i] < 0);
+    return next.length ? next.filter((n) => n >= 0).length / next.length : null;
+  }
+
+  /** Change across the window along the least-squares line, so no single day decides the trend. */
+  function fittedChange(points, span) {
+    if (points.length < 2) return null;
+    const mx = avg(points.map((p) => p.x));
+    const my = avg(points.map((p) => p.y));
+    const cov = points.reduce((sum, p) => sum + (p.x - mx) * (p.y - my), 0);
+    const varX = points.reduce((sum, p) => sum + (p.x - mx) ** 2, 0);
+    return (cov / varX) * span;
+  }
+
+  /** Smoothed score per day over all history, so a day reads the same in every range. */
+  function ewmaByDay(moods) {
+    const alpha = 0.45;
+    const byDay = new Map();
+    let ewma = null;
+    [...moods]
+      .sort((a, b) => a.entry_date.localeCompare(b.entry_date))
+      .forEach((m) => {
+        const score = moodScore(m.mood);
+        ewma = ewma == null ? score : alpha * score + (1 - alpha) * ewma;
+        byDay.set(m.entry_date, ewma);
+      });
+    return byDay;
+  }
+
   function buildStatusReport(days) {
     const keys = dateKeysBack(days);
     const prevKeys = dateKeysBack(days * 2).slice(0, days);
-    const moodMap = new Map((state.moods || []).map((m) => [m.entry_date, m]));
-    const series = [];
-    let ewma = null;
-    const alpha = 0.45;
-    keys.forEach((key) => {
-      const entry = moodMap.get(key);
-      const score = entry ? moodScore(entry.mood) : null;
-      if (score != null) {
-        ewma = ewma == null ? score : alpha * score + (1 - alpha) * ewma;
-      }
-      series.push({
-        key,
-        score,
-        ewma,
-        mood: entry ? entry.mood : null,
-      });
-    });
-    const scored = series.filter((d) => d.score != null);
-    const last7 = scored.slice(-7).map((d) => d.score);
-    const prev7 = scored.slice(-14, -7).map((d) => d.score);
-    const avg7 = avg(last7);
-    const prevAvg7 = avg(prev7);
-    const ewmaPts = series.filter((d) => d.ewma != null);
-    const ewmaFirst = ewmaPts.length ? ewmaPts[0].ewma : null;
-    const ewmaLast = ewmaPts.length ? ewmaPts[ewmaPts.length - 1].ewma : null;
-    const ewmaDelta =
-      ewmaFirst == null || ewmaLast == null ? null : ewmaLast - ewmaFirst;
-    const negRatio = scored.length
-      ? scored.filter((d) => d.score < 0).length / scored.length
-      : null;
-    const prevMoods = prevKeys.map((k) => moodMap.get(k)).filter(Boolean);
-    const prevNegRatio = prevMoods.length
-      ? prevMoods.filter((m) => moodScore(m.mood) < 0).length / prevMoods.length
-      : null;
+    const moodMap = new Map(state.moods.map((m) => [m.entry_date, m]));
+    const scoresOn = (dayKeys) =>
+      dayKeys.filter((k) => moodMap.has(k)).map((k) => moodScore(moodMap.get(k).mood));
 
-    let recoveries = 0;
-    let negEpisodes = 0;
-    for (let i = 1; i < scored.length; i += 1) {
-      if (scored[i - 1].score < 0) {
-        negEpisodes += 1;
-        if (scored[i].score >= 0) recoveries += 1;
-      }
-    }
-    const recovery = negEpisodes ? recoveries / negEpisodes : null;
-    const prevScored = prevKeys
-      .map((k) => {
-        const entry = moodMap.get(k);
-        return entry ? moodScore(entry.mood) : null;
-      })
-      .filter((n) => n != null);
-    let prevRecovery = null;
-    if (prevScored.length > 1) {
-      let rec = 0;
-      let ep = 0;
-      for (let i = 1; i < prevScored.length; i += 1) {
-        if (prevScored[i - 1] < 0) {
-          ep += 1;
-          if (prevScored[i] >= 0) rec += 1;
-        }
-      }
-      prevRecovery = ep ? rec / ep : null;
-    }
+    const ewmaMap = ewmaByDay(state.moods);
+    const series = keys.map((key) => ({ key, ewma: ewmaMap.get(key) ?? null }));
+    const scores = scoresOn(keys);
+    const prevScores = scoresOn(prevKeys);
+    const points = keys
+      .map((key, x) => ({ x, y: moodScore(moodMap.get(key)?.mood) }))
+      .filter((p) => p.y != null);
 
-    let changes = 0;
-    for (let i = 1; i < scored.length; i += 1) {
-      if (scored[i].score !== scored[i - 1].score) changes += 1;
-    }
-    const negDays = scored.filter((d) => d.score < 0).length;
-    const vol = stdev(scored.map((d) => d.score));
-    const volIndex = Math.min(1, vol / 2);
+    const avg7 = avg(scoresOn(dateKeysBack(7)));
+    const negRatio = negativeRatio(scores);
+    const recovery = recoveryRate(scores);
     const taskNow = windowTaskRate(keys);
-    const taskPrev = windowTaskRate(prevKeys);
     const overall = completionStats();
+    const volIndex = scores.length > 1 ? Math.min(1, stdev(scores) / 2) : null;
 
     return {
-      days,
-      keys,
       series,
-      scored,
+      hasMoods: scores.length > 0,
       avg7,
-      avg7Delta: avg7 == null || prevAvg7 == null ? null : avg7 - prevAvg7,
-      ewmaFirst,
-      ewmaLast,
-      ewmaDelta,
+      avg7Delta: difference(avg7, avg(scoresOn(dateKeysBack(14).slice(0, 7)))),
+      ewmaLast: series.filter((d) => d.ewma != null).at(-1)?.ewma ?? null,
+      trend: fittedChange(points, days - 1),
       negRatio,
-      negRatioDelta:
-        negRatio == null || prevNegRatio == null ? null : negRatio - prevNegRatio,
+      negRatioDelta: difference(negRatio, negativeRatio(prevScores)),
       recovery,
-      recoveryDelta:
-        recovery == null || prevRecovery == null ? null : recovery - prevRecovery,
-      changes,
-      negSustain: scored.length ? negDays / scored.length : null,
+      recoveryDelta: difference(recovery, recoveryRate(prevScores)),
+      changes: scores.filter((n, i) => i > 0 && n !== scores[i - 1]).length,
       volIndex,
-      volLabel: volIndex < 0.35 ? "低" : volIndex < 0.7 ? "中" : "高",
+      volLabel: volIndex == null ? "—" : volIndex < 0.35 ? "低" : volIndex < 0.7 ? "中" : "高",
       dist: MOODS.map((m) => {
-        const n = scored.filter((d) => d.mood === m.id).length;
-        return {
-          id: m.id,
-          label: m.label,
-          n,
-          pct: scored.length ? n / scored.length : 0,
-        };
+        const n = keys.filter((k) => moodMap.get(k)?.mood === m.id).length;
+        return { id: m.id, label: m.label, pct: scores.length ? n / scores.length : 0 };
       }),
       taskRate: taskNow != null ? taskNow : overall.total ? overall.pct / 100 : null,
-      taskDelta: taskNow == null || taskPrev == null ? null : taskNow - taskPrev,
-      dailyTasks: keys.map((key) => {
-        const due = state.tasks.filter((t) => deadlineDateKey(t.deadline) === key);
-        if (!due.length) return { key, pct: null };
-        return { key, pct: due.filter((t) => isTaskDone(t)).length / due.length };
-      }),
+      taskDelta: difference(taskNow, windowTaskRate(prevKeys)),
+      dailyTasks: keys.map((key) => ({ key, pct: windowTaskRate([key]) })),
     };
   }
 
@@ -924,13 +916,14 @@
 
     const days = Number(state.statusRangeDays) || 14;
     const report = buildStatusReport(days);
-    const ewmaTrend = report.ewmaDelta == null
-      ? { dir: "flat", label: "資料不足" }
-      : Math.abs(report.ewmaDelta) < 0.15
-        ? { dir: "flat", label: "持平" }
-        : report.ewmaDelta < 0
-          ? { dir: "down", label: "下降" }
-          : { dir: "up", label: "上升" };
+    const trend =
+      report.trend == null
+        ? { dir: "flat", label: "資料不足" }
+        : Math.abs(report.trend) < 0.15
+          ? { dir: "flat", label: "→ 持平" }
+          : report.trend < 0
+            ? { dir: "down", label: "↓ 下降" }
+            : { dir: "up", label: "↑ 上升" };
     const rangeOpts = [7, 14, 30]
       .map(
         (n) =>
@@ -977,9 +970,7 @@
         <div class="status-kpi">
           <article class="status-card">
             <p class="stat-label">情緒趨勢</p>
-            <p class="status-kpi-value is-${ewmaTrend.dir}">${
-              ewmaTrend.dir === "down" ? "↓" : ewmaTrend.dir === "up" ? "↑" : "→"
-            } ${ewmaTrend.label}</p>
+            <p class="status-kpi-value is-${trend.dir}">${trend.label}</p>
             <p class="stat-sub">EWMA ${signedNum(report.ewmaLast, 1)}</p>
           </article>
           <article class="status-card">
@@ -1010,15 +1001,10 @@
                 <p class="stat-label">情緒趨勢</p>
                 <p class="stat-sub">EWMA</p>
               </div>
-              <p class="status-chart-note">EWMA：${signedNum(
-                report.ewmaFirst,
-                1
-              )} → ${signedNum(report.ewmaLast, 1)}　趨勢：${
-                ewmaTrend.dir === "down" ? "↓" : ewmaTrend.dir === "up" ? "↑" : "→"
-              } ${ewmaTrend.label}</p>
+              <p class="status-chart-note">趨勢：${trend.label}</p>
             </div>
             ${
-              report.scored.length
+              report.hasMoods
                 ? renderEwmaChart(report)
                 : `<p class="mood-empty">這段期間還沒有心情紀錄</p>`
             }
@@ -1037,7 +1023,7 @@
           <article class="status-card">
             <p class="stat-label">情緒狀態分布</p>
             ${
-              report.scored.length
+              report.hasMoods
                 ? `<ul class="status-dist">${distHtml}</ul>`
                 : `<p class="mood-empty">尚無分布資料</p>`
             }
@@ -1047,10 +1033,9 @@
             <div class="status-vol">
               <p>波動程度：<strong>${escapeHtml(report.volLabel)}</strong></p>
               <p>波動指數：<strong>${
-                report.scored.length > 1 ? report.volIndex.toFixed(2) : "—"
+                report.volIndex == null ? "—" : report.volIndex.toFixed(2)
               }</strong></p>
               <p>情緒變化：<strong>↕ ${report.changes} 次</strong></p>
-              <p>負向持續：<strong>${pctLabel(report.negSustain)}</strong></p>
               <p>情緒恢復：<strong>${pctLabel(report.recovery)}</strong></p>
             </div>
           </article>
@@ -1189,10 +1174,6 @@
         state.token = data.access_token;
         localStorage.setItem(TOKEN_KEY, state.token);
         state.user = await api("/me");
-        state.selectedCaseId = null;
-        state.filter = "open";
-        state.dayFilter = null;
-        state.showNotifPanel = false;
         await loadCases();
         await refreshUnread();
         renderApp();
@@ -1263,6 +1244,7 @@
   }
 
   function renderApp() {
+    if (!state.user) return;
     if (typeof window.stopLoginMotion === "function") {
       window.stopLoginMotion();
     }
@@ -1380,13 +1362,7 @@
                   <path d="M6 9a6 6 0 1 1 12 0c0 7 3 7 3 9H3c0-2 3-2 3-9"/>
                   <path d="M10 20a2 2 0 0 0 4 0"/>
                 </svg>
-                ${
-                  state.unreadCount > 0
-                    ? `<span class="dash-badge">${
-                        state.unreadCount > 99 ? "99+" : state.unreadCount
-                      }</span>`
-                    : ""
-                }
+                ${unreadBadgeHtml()}
               </button>
               <button type="button" class="dash-icon-btn" id="logout-btn" aria-label="登出" title="登出">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -1421,7 +1397,7 @@
                             }：${escapeHtml(n.task_title)}</div>
                             <small>${escapeHtml(n.actor_name)}（${escapeHtml(
                               n.actor_role
-                            )}）· ${escapeHtml(n.created_at)}</small>
+                            )}）· ${escapeHtml(formatTime(n.created_at))}</small>
                           </li>`
                             )
                             .join("")
@@ -1433,7 +1409,7 @@
           }
 
           <div class="dash-body">
-            <p class="error" data-error>${escapeHtml(state.error)}</p>
+            <p class="error" role="alert" data-error>${escapeHtml(state.error)}</p>
             ${
               isStudent && !showAchievements
                 ? `<div class="level-row">
@@ -1544,37 +1520,7 @@
     });
 
     document.getElementById("logout-btn")?.addEventListener("click", () => {
-      if (state._notifOutsideClose) {
-        document.removeEventListener("pointerdown", state._notifOutsideClose, true);
-        state._notifOutsideClose = null;
-      }
-      if (state._pollTimer) clearInterval(state._pollTimer);
-      state._pollTimer = null;
-      state.token = "";
-      state.user = null;
-      state.cases = [];
-      state.tasks = [];
-      state.moods = [];
-      state.moodPick = null;
-      state.moodNote = "";
-      state.moodDraftDate = null;
-      state.selectedCaseId = null;
-      state.notifications = [];
-      state.unreadCount = 0;
-      state.showNotifPanel = false;
-      state.showNewCase = false;
-      state.commentTaskId = null;
-      state.comments = [];
-      state.replyingToId = null;
-      state.dayFilter = null;
-      state.openTasksExpanded = false;
-      state.doneTasksExpanded = false;
-      state.expertTasksExpanded = false;
-      state.parentTasksExpanded = false;
-      state.sidebarOpen = false;
-      state.appEntered = false;
-      localStorage.removeItem(TOKEN_KEY);
-      renderLogin();
+      endSession();
     });
 
     document.getElementById("case-select")?.addEventListener("change", async (e) => {
@@ -1606,6 +1552,7 @@
     root.querySelectorAll("[data-filter]").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.filter = btn.getAttribute("data-filter");
+        state.error = "";
         // 切換側欄時清掉日曆日期篩選
         state.dayFilter = null;
         closeComments();
@@ -1819,7 +1766,6 @@
                 <option value="">載入中…</option>
               </select>
             </label>
-            <p class="error" data-error>${escapeHtml(state.error)}</p>
             <div class="modal-actions">
               <button type="button" class="dash-ghost" id="new-case-cancel">取消</button>
               <button type="submit" class="dash-btn">建立 Case</button>
@@ -1832,6 +1778,7 @@
     const close = () => {
       state.showNewCase = false;
       slot.innerHTML = "";
+      setError("");
     };
     document.getElementById("new-case-cancel")?.addEventListener("click", close);
     document.getElementById("new-case-backdrop")?.addEventListener("click", (e) => {
@@ -1852,18 +1799,16 @@
     } catch (err) {
       studentSel.innerHTML = `<option value="">載入失敗</option>`;
       parentSel.innerHTML = `<option value="">載入失敗</option>`;
-      const errEl = slot.querySelector("[data-error]");
-      if (errEl) errEl.textContent = err.message;
+      setError(err.message);
     }
 
-    document.getElementById("new-case-form")?.addEventListener("submit", async (e) => {
+    document.getElementById("new-case-form")?.addEventListener("submit", (e) => {
       e.preventDefault();
-      setError("");
       const form = new FormData(e.target);
       const studentId = Number(form.get("student_id"));
       const parentId = Number(form.get("parent_id"));
       const caseName = String(form.get("case_name") || "").trim();
-      try {
+      submitOnce(e.target.querySelector("[type=submit]"), async () => {
         const created = await api("/cases", {
           method: "POST",
           body: JSON.stringify({
@@ -1876,11 +1821,7 @@
         state.selectedCaseId = created.case_id;
         await loadCases();
         renderApp();
-      } catch (err) {
-        setError(err.message);
-        const errEl = slot.querySelector("[data-error]");
-        if (errEl) errEl.textContent = err.message;
-      }
+      });
     });
   }
 
@@ -1897,7 +1838,6 @@
         <div class="modal modal--confirm" role="dialog" aria-modal="true" aria-labelledby="clear-history-title">
           <h3 id="clear-history-title">清空歷史紀錄？</h3>
           <p class="stat-sub">將永久刪除本案目前 ${count} 筆任務，包含專家與家長指派，無法復原。</p>
-          <p class="error" data-error></p>
           <div class="modal-actions">
             <button type="button" class="dash-ghost" id="clear-history-cancel">取消</button>
             <button type="button" class="dash-btn danger" id="clear-history-confirm">永久刪除</button>
@@ -1909,36 +1849,22 @@
     const close = () => {
       state.showClearHistory = false;
       slot.innerHTML = "";
+      setError("");
     };
     document.getElementById("clear-history-cancel")?.addEventListener("click", close);
     document.getElementById("clear-history-backdrop")?.addEventListener("click", (e) => {
       if (e.target.id === "clear-history-backdrop") close();
     });
-    document.getElementById("clear-history-confirm")?.addEventListener("click", async () => {
-      const btn = document.getElementById("clear-history-confirm");
-      const prev = btn ? btn.textContent : "";
-      if (btn) {
-        btn.disabled = true;
-        btn.textContent = "刪除中…";
-      }
-      try {
+    document.getElementById("clear-history-confirm")?.addEventListener("click", (e) => {
+      submitOnce(e.currentTarget, async () => {
         await api(`/cases/${state.selectedCaseId}/tasks`, { method: "DELETE" });
         state.showClearHistory = false;
-        state.commentTaskId = null;
-        state.comments = [];
         state.editingTaskId = null;
+        closeComments();
         await loadTasks(state.selectedCaseId);
         await refreshUnread();
         renderApp();
-      } catch (err) {
-        setError(err.message);
-        const errEl = slot.querySelector("[data-error]");
-        if (errEl) errEl.textContent = err.message;
-        if (btn) {
-          btn.disabled = false;
-          btn.textContent = prev;
-        }
-      }
+      });
     });
   }
 
@@ -1983,7 +1909,6 @@
                 </label>
               </div>
             </div>
-            <p class="error" data-error>${escapeHtml(state.error)}</p>
             <div class="modal-actions">
               <button type="button" class="dash-ghost" id="assign-cancel">取消</button>
               <button type="submit" class="dash-btn">送出 ${label}</button>
@@ -1993,15 +1918,14 @@
       </div>
     `;
 
-    document.getElementById("assign-cancel")?.addEventListener("click", () => {
+    const close = () => {
       state.showAssign = false;
       slot.innerHTML = "";
-    });
+      setError("");
+    };
+    document.getElementById("assign-cancel")?.addEventListener("click", close);
     document.getElementById("assign-backdrop")?.addEventListener("click", (e) => {
-      if (e.target.id === "assign-backdrop") {
-        state.showAssign = false;
-        slot.innerHTML = "";
-      }
+      if (e.target.id === "assign-backdrop") close();
     });
 
     const recurringBox = document.getElementById("assign-recurring");
@@ -2021,9 +1945,8 @@
     };
     recurringBox?.addEventListener("change", syncRecurring);
 
-    document.getElementById("assign-form")?.addEventListener("submit", async (e) => {
+    document.getElementById("assign-form")?.addEventListener("submit", (e) => {
       e.preventDefault();
-      setError("");
       const form = new FormData(e.target);
       const title = String(form.get("title") || "").trim();
       const content = String(form.get("content") || "").trim();
@@ -2052,7 +1975,7 @@
           weeks,
         };
       }
-      try {
+      submitOnce(e.target.querySelector("[type=submit]"), async () => {
         await api(`/cases/${state.selectedCaseId}/assignments`, {
           method: "POST",
           body: JSON.stringify(payload),
@@ -2061,11 +1984,7 @@
         await loadTasks(state.selectedCaseId);
         await refreshUnread();
         renderApp();
-      } catch (err) {
-        setError(err.message);
-        const errEl = slot.querySelector("[data-error]");
-        if (errEl) errEl.textContent = err.message;
-      }
+      });
     });
   }
 
@@ -2208,9 +2127,7 @@
             <h3>${escapeHtml(t.title)}</h3>
             ${
               t.content
-                ? `<p>${escapeHtml(
-                    t.is_periodic ? periodicContentPreview(t.content) : t.content
-                  )}</p>`
+                ? `<p>${escapeHtml(t.content)}</p>`
                 : ""
             }
             <div class="task-meta">
@@ -2353,32 +2270,26 @@
     bindCommentPanel(list);
 
     list.querySelectorAll("[data-complete]").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        setError("");
-        try {
+      btn.addEventListener("click", () => {
+        submitOnce(btn, async () => {
           await api(`/tasks/${btn.getAttribute("data-complete")}/complete`, {
             method: "POST",
           });
           await loadTasks(state.selectedCaseId);
           await refreshUnread();
           renderApp();
-        } catch (err) {
-          setError(err.message);
-        }
+        });
       });
     });
 
     list.querySelectorAll("[data-delete]").forEach((btn) => {
-      btn.addEventListener("click", async () => {
+      btn.addEventListener("click", () => {
         if (!confirm("確定刪除此任務？")) return;
-        setError("");
-        try {
+        submitOnce(btn, async () => {
           await api(`/tasks/${btn.getAttribute("data-delete")}`, { method: "DELETE" });
           await loadTasks(state.selectedCaseId);
           renderApp();
-        } catch (err) {
-          setError(err.message);
-        }
+        });
       });
     });
 
@@ -2392,17 +2303,17 @@
     list.querySelectorAll("[data-cancel-edit]").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.editingTaskId = null;
+        state.error = "";
         renderApp();
       });
     });
 
     list.querySelectorAll("[data-edit-form]").forEach((form) => {
-      form.addEventListener("submit", async (e) => {
+      form.addEventListener("submit", (e) => {
         e.preventDefault();
-        setError("");
         const taskId = form.getAttribute("data-edit-form");
         const fd = new FormData(form);
-        try {
+        submitOnce(form.querySelector("[type=submit]"), async () => {
           await api(`/tasks/${taskId}`, {
             method: "PATCH",
             body: JSON.stringify({
@@ -2414,9 +2325,7 @@
           state.editingTaskId = null;
           await loadTasks(state.selectedCaseId);
           renderApp();
-        } catch (err) {
-          setError(err.message);
-        }
+        });
       });
     });
   }
@@ -2455,9 +2364,13 @@
     }
   }
 
-  function formatCommentTime(value) {
-    const text = String(value || "");
-    return text.replace("T", " ").slice(0, 16);
+  /** The server stores timestamps as UTC without a zone, e.g. "2026-12-23 11:27:38". */
+  function formatTime(utc) {
+    return new Date(`${utc.replace(" ", "T")}Z`).toLocaleString("zh-TW", {
+      dateStyle: "short",
+      timeStyle: "short",
+      hourCycle: "h23",
+    });
   }
 
   function renderCommentItem(comment, canWrite, isReply) {
@@ -2470,7 +2383,7 @@
         <div class="comment-head">
           <span class="task-tag">${escapeHtml(comment.author_role)}</span>
           <strong>${escapeHtml(comment.author_name)}</strong>
-          <small>${escapeHtml(formatCommentTime(comment.created_at))}</small>
+          <small>${escapeHtml(formatTime(comment.created_at))}</small>
         </div>
         <p class="comment-body">${escapeHtml(comment.content)}</p>
         ${
@@ -2514,12 +2427,11 @@
                 <label>新增留言
                   <textarea name="content" required placeholder="寫下給對方看的留言"></textarea>
                 </label>
-                <p class="error" data-error>${escapeHtml(state.error)}</p>
                 <div class="modal-actions">
                   <button type="submit" class="dash-btn small">送出留言</button>
                 </div>
               </form>`
-            : `<p class="error" data-error>${escapeHtml(state.error)}</p>`
+            : ""
         }
       </div>`;
   }
@@ -2535,7 +2447,6 @@
     };
 
     const postComment = async (content, parentId) => {
-      setError("");
       await api(`/tasks/${state.commentTaskId}/comments`, {
         method: "POST",
         body: JSON.stringify({
@@ -2546,16 +2457,12 @@
       await refreshTasks();
     };
 
-    document.getElementById("comment-form")?.addEventListener("submit", async (e) => {
+    document.getElementById("comment-form")?.addEventListener("submit", (e) => {
       e.preventDefault();
       const form = new FormData(e.target);
       const content = String(form.get("content") || "").trim();
       if (!content) return;
-      try {
-        await postComment(content, null);
-      } catch (err) {
-        setError(err.message);
-      }
+      submitOnce(e.target.querySelector("[type=submit]"), () => postComment(content, null));
     });
 
     panel.querySelectorAll("[data-reply]").forEach((btn) => {
@@ -2573,17 +2480,13 @@
     });
 
     panel.querySelectorAll("[data-reply-form]").forEach((form) => {
-      form.addEventListener("submit", async (e) => {
+      form.addEventListener("submit", (e) => {
         e.preventDefault();
         const parentId = Number(form.getAttribute("data-reply-form"));
         const fd = new FormData(form);
         const content = String(fd.get("content") || "").trim();
         if (!content) return;
-        try {
-          await postComment(content, parentId);
-        } catch (err) {
-          setError(err.message);
-        }
+        submitOnce(form.querySelector("[type=submit]"), () => postComment(content, parentId));
       });
     });
   }

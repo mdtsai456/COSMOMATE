@@ -100,7 +100,8 @@ class AssignmentCreateResponse(BaseModel):
 
 
 class TaskUpdateRequest(BaseModel):
-    title: str | None = Field(default=None, min_length=1)
+    # May be left out, but never null: every task has a title.
+    title: str = Field(default="", min_length=1)
     content: str | None = None
     deadline: str | None = None
 
