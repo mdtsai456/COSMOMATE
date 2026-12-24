@@ -10,10 +10,10 @@ from fastapi import APIRouter, Header, HTTPException, Request, Response
 from pydantic import BaseModel
 
 from app.db import Database
+from app.taiwan import TAIWAN_TIME
 
 router = APIRouter(prefix="/watch", tags=["watch"])
 log = logging.getLogger("uvicorn.error")
-TAIWAN_TIME = timezone(timedelta(hours=8))
 NO_STORE = {"Cache-Control": "no-store"}
 LEAD_TIME = timedelta(minutes=5)
 # A deadline is free text. Dates are read as leniently as the dashboard reads them;

@@ -29,7 +29,7 @@ beforeEach(() => {
 test("students can read comments but not write any", () => {
   state.comments = [comment];
   state.user = { role: "Student" };
-  assert.match(commentPanel(), /僅供閱讀，無法留言或回覆。/);
+  assert.match(commentPanel(), /僅供閱讀/);
   assert.doesNotMatch(commentPanel(), /<form|data-action="reply"/);
 
   state.user = { role: "Parent" };

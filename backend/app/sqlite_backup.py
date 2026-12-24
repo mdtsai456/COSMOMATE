@@ -8,7 +8,7 @@ import shutil
 import sqlite3
 import tempfile
 from contextlib import closing
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import boto3
@@ -16,13 +16,13 @@ from botocore.config import Config
 from botocore.exceptions import ClientError
 
 from app.db import get_db_path
+from app.taiwan import TAIWAN_TIME
 
 log = logging.getLogger("uvicorn.error")
-TAIPEI = timezone(timedelta(hours=8))
 
 
 def latest_run(now: datetime) -> datetime:
-    now = now.astimezone(TAIPEI)
+    now = now.astimezone(TAIWAN_TIME)
     scheduled = now.replace(hour=3, minute=0, second=0, microsecond=0)
     return scheduled if now >= scheduled else scheduled - timedelta(days=1)
 
@@ -94,7 +94,7 @@ def run_daily_backup(scheduled: datetime) -> None:
 
 async def daily_backups() -> None:
     while True:
-        scheduled = latest_run(datetime.now(TAIPEI))
+        scheduled = latest_run(datetime.now(TAIWAN_TIME))
         try:
             await asyncio.to_thread(run_daily_backup, scheduled)
         except Exception:
@@ -103,4 +103,4 @@ async def daily_backups() -> None:
             continue
         next_run = scheduled + timedelta(days=1)
         log.info("Next SQLite backup: %s", next_run.isoformat())
-        await asyncio.sleep(max(0, (next_run - datetime.now(TAIPEI)).total_seconds()))
+        await asyncio.sleep(max(0, (next_run - datetime.now(TAIWAN_TIME)).total_seconds()))

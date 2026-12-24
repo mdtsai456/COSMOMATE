@@ -39,7 +39,8 @@ function deltaChip(delta, { invert = false, asPct = false } = {}) {
   } ${abs}</span>`;
 }
 
-const CHART = { w: 520, h: 168, left: 44, right: 12, top: 14, bottom: 34 };
+const CHART = { w: 520, h: 168, left: 44, right: 20, top: 14, bottom: 34 };
+const AXIS = "#667085";
 const PLOT_W = CHART.w - CHART.left - CHART.right;
 const PLOT_H = CHART.h - CHART.top - CHART.bottom;
 
@@ -50,15 +51,16 @@ function chart({ label, ticks, marks, days, xAt }) {
     .map(
       ({ y, text }) => `
         <line x1="${left}" x2="${w - right}" y1="${y}" y2="${y}" stroke="#edf0f3" />
-        <text x="${left - 8}" y="${y + 4}" text-anchor="end" fill="#8a8a94" font-size="11">${text}</text>`
+        <text x="${left - 8}" y="${y + 4}" text-anchor="end" fill="${AXIS}" font-size="11">${text}</text>`
     )
     .join("");
+  // Counted back from the last day, so today is always named and no two labels collide.
   const step = days.length > 16 ? 4 : days.length > 8 ? 2 : 1;
   const labels = days
     .map((key, i) =>
-      i % step && i !== days.length - 1
+      (days.length - 1 - i) % step
         ? ""
-        : `<text x="${xAt(i)}" y="${h - 8}" text-anchor="middle" fill="#8a8a94" font-size="11">${shortDay(key)}</text>`
+        : `<text x="${xAt(i)}" y="${h - 8}" text-anchor="middle" fill="${AXIS}" font-size="11">${shortDay(key)}</text>`
     )
     .join("");
   return `<svg class="status-chart" viewBox="0 0 ${w} ${h}" role="img" aria-label="${label}">${grid}${marks}${labels}</svg>`;
@@ -67,14 +69,21 @@ function chart({ label, ticks, marks, days, xAt }) {
 function ewmaChart(series) {
   const xAt = (i) => CHART.left + (i / (series.length - 1)) * PLOT_W;
   const yAt = (score) => CHART.top + ((2 - score) / 4) * PLOT_H;
-  const points = series
-    .map((d, i) => (d.ewma == null ? null : `${xAt(i)},${yAt(d.ewma)}`))
-    .filter(Boolean)
-    .join(" ");
+  const recorded = series
+    .map((d, i) => ({ ...d, x: xAt(i), y: d.ewma == null ? null : yAt(d.ewma) }))
+    .filter((d) => d.y != null);
+  const points = recorded.map((d) => `${d.x},${d.y}`).join(" ");
+  // A dot for each day, which names its value when pointed at.
+  const dots = recorded
+    .map(
+      (d) =>
+        `<circle cx="${d.x}" cy="${d.y}" r="3.2" fill="#fff" stroke="#27c4e8" stroke-width="2"><title>${shortDay(d.key)}：${signed(d.ewma)}</title></circle>`
+    )
+    .join("");
   return chart({
     label: "情緒趨勢 EWMA",
     ticks: [-2, -1, 0, 1, 2].map((s) => ({ y: yAt(s), text: s > 0 ? `+${s}` : s })),
-    marks: `<polyline fill="none" stroke="#27c4e8" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" points="${points}" />`,
+    marks: `<polyline fill="none" stroke="#27c4e8" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" points="${points}" />${dots}`,
     days: series.map((d) => d.key),
     xAt,
   });
@@ -90,7 +99,7 @@ function taskBars(days) {
       ? ""
       : `<rect x="${xAt(i) - barW / 2}" y="${yAt(d.pct)}" width="${barW}" height="${
           d.pct * PLOT_H
-        }" rx="4" fill="#11365C" opacity="0.88" />`
+        }" rx="4" fill="#11365c"><title>${shortDay(d.key)}：${percent(d.pct)}</title></rect>`
   );
   return chart({
     label: "任務完成度",
@@ -103,18 +112,6 @@ function taskBars(days) {
 
 export function statusSection() {
   const selected = selectedCase();
-  if (!selected) {
-    return `
-      <section class="status-section">
-        <div class="task-section-head">
-          <div>
-            <h2>狀態追蹤</h2>
-            <p>請先選擇 Case</p>
-          </div>
-        </div>
-      </section>`;
-  }
-
   const days = state.statusRangeDays;
   const report = buildReport({
     tasks: state.tasks,
@@ -134,7 +131,7 @@ export function statusSection() {
     .map(
       (m) => `
         <li>
-          <img src="${moodImage(m.id)}" alt="" />
+          <img src="${moodImage(m.id)}" alt="" width="28" height="28" />
           <span>${m.label}</span>
           <span class="status-dist-track" aria-hidden="true">
             <span class="status-dist-fill status-dist-fill--${m.id}" style="width:${percent(
@@ -148,86 +145,79 @@ export function statusSection() {
 
   return `
     <section class="status-section">
-      <div class="task-section-head">
+      <header class="section-head">
         <div class="status-title">
-          <div class="status-title-avatar">
-            <img src="${levelImage(studentLevel(stats.done))}" alt="" />
-          </div>
+          <img src="${levelImage(studentLevel(stats.done))}" alt="" width="52" height="52" />
           <div>
-            <h2>學生情緒與任務追蹤報表</h2>
-            <p>學生：${escapeHtml(selected.student_name)} · ${escapeHtml(caseTitle(selected))}</p>
+            <h2>${escapeHtml(selected.student_name)}的情緒與任務</h2>
+            <p>${escapeHtml(caseTitle(selected))}，目前 Level ${studentLevel(stats.done)}</p>
           </div>
         </div>
-        <div class="status-head-actions">
-          <label class="status-range">
-            <span class="sr-only">統計區間</span>
-            <select id="status-range" aria-label="統計區間">${rangeOpts}</select>
-          </label>
-        </div>
-      </div>
+        <select class="select" id="status-range" aria-label="統計區間">${rangeOpts}</select>
+      </header>
       <div class="status-kpi">
-        <article class="status-card">
-          <p class="stat-label">情緒趨勢</p>
+        <article class="card">
+          <p class="card-title">情緒趨勢</p>
           <p class="status-kpi-value is-${trend.dir}">${trend.label}</p>
-          <p class="stat-sub">EWMA ${signed(report.ewmaLast)}</p>
+          <p class="note">EWMA ${signed(report.ewmaLast)}</p>
         </article>
-        <article class="status-card">
-          <p class="stat-label">7日平均情緒</p>
+        <article class="card">
+          <p class="card-title">7日平均情緒</p>
           <p class="status-kpi-value">${signed(report.avg7)}</p>
           ${deltaChip(report.avg7Delta)}
         </article>
-        <article class="status-card">
-          <p class="stat-label">任務完成度</p>
+        <article class="card">
+          <p class="card-title">任務完成度</p>
           <p class="status-kpi-value">${percent(report.taskRate)}</p>
           ${deltaChip(report.taskDelta, { asPct: true })}
         </article>
-        <article class="status-card">
-          <p class="stat-label">負向情緒比例</p>
+        <article class="card">
+          <p class="card-title">負向情緒比例</p>
           <p class="status-kpi-value">${percent(report.negRatio)}</p>
           ${deltaChip(report.negRatioDelta, { invert: true, asPct: true })}
         </article>
-        <article class="status-card">
-          <p class="stat-label">情緒恢復率</p>
+        <article class="card">
+          <p class="card-title">情緒恢復率</p>
           <p class="status-kpi-value">${percent(report.recovery)}</p>
           ${deltaChip(report.recoveryDelta, { asPct: true })}
         </article>
       </div>
       <div class="status-charts">
-        <article class="status-card">
+        <article class="card">
           <div class="status-chart-head">
             <div>
-              <p class="stat-label">情緒趨勢</p>
-              <p class="stat-sub">EWMA</p>
+              <p class="card-title">情緒趨勢</p>
+              <p class="note">EWMA</p>
             </div>
             <p class="status-chart-note">趨勢：${trend.label}</p>
           </div>
           ${
             report.hasMoods
               ? ewmaChart(report.series)
-              : `<p class="mood-empty">這段期間還沒有心情紀錄</p>`
+              : `<p class="note">這段期間還沒有心情紀錄</p>`
           }
         </article>
-        <article class="status-card">
+        <article class="card">
           <div class="status-chart-head">
             <div>
-              <p class="stat-label">任務完成度</p>
-              <p class="stat-sub">依每日截止任務計算 · 整體 ${stats.pct}%</p>
+              <p class="card-title">任務完成度</p>
+              <p class="note">各天截止的任務完成了多少，全部任務為 ${stats.pct}%</p>
             </div>
           </div>
           ${taskBars(report.dailyTasks)}
         </article>
       </div>
       <div class="status-split">
-        <article class="status-card">
-          <p class="stat-label">情緒狀態分布</p>
+        <article class="card">
+          <p class="card-title">情緒狀態分布</p>
           ${
             report.hasMoods
               ? `<ul class="status-dist">${sharesHtml}</ul>`
-              : `<p class="mood-empty">尚無分布資料</p>`
+              : `<p class="note">尚無分布資料</p>`
           }
         </article>
-        <article class="status-card">
-          <p class="stat-label">情緒波動</p>
+        <article class="card">
+          <p class="card-title">情緒波動</p>
           <div class="status-vol">
             <p>波動程度：<strong>${volatilityLabel(report.volIndex)}</strong></p>
             <p>波動指數：<strong>${

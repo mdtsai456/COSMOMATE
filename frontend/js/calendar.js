@@ -25,7 +25,7 @@ export function calendarCard() {
   const regular = dueDays(false);
   const periodic = dueDays(true);
 
-  const blanks = `<div class="cal-day muted"></div>`.repeat(first.getDay());
+  const blanks = `<div class="cal-blank"></div>`.repeat(first.getDay());
   const days = Array.from({ length: new Date(y, m + 1, 0).getDate() }, (_, i) => {
     const key = dateKey(new Date(y, m, i + 1));
     const classes = [
@@ -40,17 +40,21 @@ export function calendarCard() {
   });
 
   return `
-    <article class="stat-card stat-card--calendar">
+    <article class="card calendar-card">
       <div class="cal-head">
-        <h3>${y}年 ${m + 1}月</h3>
+        <h3 class="card-title">${y}年 ${m + 1}月</h3>
         <div class="cal-nav">
-          <button type="button" id="cal-prev" aria-label="上一月">‹</button>
-          <button type="button" id="cal-next" aria-label="下一月">›</button>
+          <button type="button" class="icon-btn icon-btn--small" id="cal-prev" aria-label="上一月">‹</button>
+          <button type="button" class="icon-btn icon-btn--small" id="cal-next" aria-label="下一月">›</button>
         </div>
       </div>
       <div class="cal-grid">
         ${WEEKDAYS.map((d) => `<div class="cal-dow">${d}</div>`).join("")}
         ${blanks}${days.join("")}
       </div>
+      <p class="cal-legend">
+        <span class="has-deadline">任務截止</span>
+        <span class="has-periodic">週期任務</span>
+      </p>
     </article>`;
 }

@@ -1,15 +1,23 @@
 from __future__ import annotations
 
 from collections.abc import Generator
+from functools import partial
 from contextlib import closing
 from pathlib import Path
 
+import bcrypt
 import pytest
 from fastapi.testclient import TestClient
 
 from app.db import get_connection, init_db
 from app.main import app
 from app.seed import seed_accounts
+
+
+@pytest.fixture(autouse=True)
+def quick_passwords(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Hashing as slowly as the real server does would add a second to every test."""
+    monkeypatch.setattr(bcrypt, "gensalt", partial(bcrypt.gensalt, rounds=4))
 
 
 @pytest.fixture()

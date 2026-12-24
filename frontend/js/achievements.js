@@ -1,4 +1,4 @@
-import { MAX_LEVEL } from "./progress.js";
+import { MAX_LEVEL, TASKS_PER_LEVEL } from "./progress.js";
 
 export const levelImage = (level) => `/img/level${level}.webp`;
 
@@ -19,11 +19,7 @@ export function achievementsSection(level) {
     return `
       <article class="achievement-card${unlocked ? "" : " is-locked"}">
         <div class="achievement-frame">
-          ${
-            unlocked
-              ? `<img src="${levelImage(n)}" alt="Level ${n}" />`
-              : LOCK
-          }
+          ${unlocked ? `<img src="${levelImage(n)}" alt="" width="150" height="150" loading="lazy" />` : LOCK}
         </div>
         <p>Level ${n}</p>
         <small>${unlocked ? "已收集" : "未解鎖"}</small>
@@ -31,12 +27,12 @@ export function achievementsSection(level) {
   }).join("");
   return `
     <section class="achievement-section">
-      <div class="task-section-head">
+      <header class="section-head">
         <div>
-          <h2>達成成就（${level} / ${MAX_LEVEL}）</h2>
-          <p>完成任務可解鎖新的 Profile，目前已收集 ${level} 個</p>
+          <h2>達成成就</h2>
+          <p>每完成 ${TASKS_PER_LEVEL} 個任務解鎖一位新夥伴，已收集 ${level} / ${MAX_LEVEL}</p>
         </div>
-      </div>
+      </header>
       <div class="achievement-grid">${cards}</div>
     </section>`;
 }

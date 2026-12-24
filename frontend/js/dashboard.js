@@ -1,22 +1,23 @@
 import { achievementsSection, levelImage } from "./achievements.js";
 import { api, endSession, setError, submitOnce } from "./api.js";
 import { calendarCard, moveMonth } from "./calendar.js";
-import { loadNotifications, loadTasks, refreshUnread } from "./data.js";
+import { loadCases, loadTasks, refreshUnread } from "./data.js";
 import { formatTime } from "./dates.js";
 import { escapeHtml } from "./html.js";
 import { openAssign, openClearHistory, openNewCase } from "./modals.js";
 import { bindMoodCard, moodCard } from "./mood-card.js";
 import { showPage } from "./page.js";
-import { completion, studentLevel } from "./progress.js";
-import { caseTitle, closeTaskPanels, selectedCase, state } from "./state.js";
+import { completion, studentLevel, TASKS_PER_LEVEL, tasksToNextLevel } from "./progress.js";
+import { caseTitle, resetTaskList, selectedCase, state } from "./state.js";
 import { statusSection } from "./status.js";
 import { bindTaskBoards, renderTaskBoards } from "./task-board.js";
 
+/** The pages of the dashboard. `count` is the number shown beside the name, if any. */
 const VIEWS = {
   open: {
     label: "任務清單",
     icon: `<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6h.01M4 12h.01M4 18h.01"/>`,
-    count: (stats) => stats.total,
+    count: (stats) => stats.open,
   },
   history: {
     label: "歷史紀錄",
@@ -26,7 +27,6 @@ const VIEWS = {
   status: {
     label: "狀態追蹤",
     icon: `<path d="M3 12h4l2.5-6 5 12 2.5-6H21"/>`,
-    count: (stats) => stats.total - stats.done,
   },
   achievements: {
     label: "達成成就",
@@ -39,27 +39,43 @@ const VIEWS_BY_ROLE = {
   Student: ["open", "achievements"],
   Parent: ["open", "history"],
   Expert: ["open", "history", "status"],
-  Admin: ["open", "history"],
 };
 
 /** What assigning a task is called, for the roles that may do it. */
 const ASSIGN_LABELS = { Expert: "Assign", Parent: "Contract" };
 
-const NEW_CASE = "new";
+/** What someone with no case is told. Only an Expert can do something about it. */
+const NO_CASE = {
+  Student: { title: "還沒有任務", body: "專家為你建立 Case 之後，任務會出現在這裡。" },
+  Parent: { title: "還沒有 Case", body: "專家為你和孩子建立 Case 之後，任務會出現在這裡。" },
+  Expert: { title: "建立第一個 Case", body: "綁定一位 Student 與一位 Parent，就能開始指派任務。" },
+  Admin: {
+    title: "管理者帳號",
+    body: `管理者不屬於任何 Case，帳號管理請使用 <a href="/docs">API 文件</a>。`,
+  },
+};
+
+const icon = (paths) =>
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
 
 export function renderApp() {
   const stats = completion(state.tasks);
+  const hasCase = Boolean(selectedCase());
   showPage("app", `
-    <div class="dash${state.appEntered ? "" : " fade-in"}${state.sidebarOpen ? " sidebar-open" : ""}">
-      ${sidebar(stats)}
+    <div class="dash${hasCase ? "" : " dash--solo"}${state.appEntered ? "" : " fade-in"}">
+      ${hasCase ? sidebar(stats) : ""}
       <div class="dash-main">
         ${topBar()}
-        ${state.showNotifPanel ? notificationPanel() : ""}
-        <div class="dash-body">
-          <p class="error" role="alert" data-error>${escapeHtml(state.error)}</p>
-          ${currentView(stats)}
-        </div>
+        <main class="dash-body">${hasCase ? currentView(stats) : noCase()}</main>
       </div>
+    </div>
+    <p class="toast" role="alert" data-error>${escapeHtml(state.error)}</p>
+    <div class="notif-panel" id="notif-panel" tabindex="-1" hidden>
+      <div class="notif-head">
+        <h2>通知</h2>
+        <button type="button" class="btn btn--quiet btn--small" id="mark-all-read" hidden>全部已讀</button>
+      </div>
+      <ul class="notif-list"><li class="empty">載入中…</li></ul>
     </div>
     <div id="modal-root"></div>
   `);
@@ -72,6 +88,13 @@ export function renderApp() {
   bindMoodCard();
 }
 
+/** Whether the user is in the middle of something that rendering the page again would discard. */
+export function isBusy() {
+  return Boolean(
+    document.querySelector("form, dialog[open], textarea:focus, #notif-panel:not([hidden])")
+  );
+}
+
 function currentView(stats) {
   switch (state.view) {
     case "achievements":
@@ -82,8 +105,8 @@ function currentView(stats) {
       return taskSection(stats);
     default:
       return `
-        ${state.user.role === "Student" ? levelBadge(studentLevel(stats.done)) : ""}
-        <section class="dash-stats">
+        ${state.user.role === "Student" ? levelCard(stats.done) : ""}
+        <section class="dash-stats" aria-label="總覽">
           ${progressCard(stats)}
           ${calendarCard()}
           ${moodCard()}
@@ -92,55 +115,49 @@ function currentView(stats) {
   }
 }
 
+function noCase() {
+  const { role } = state.user;
+  const { title, body } = NO_CASE[role];
+  return `
+    <section class="no-case">
+      <h2>${title}</h2>
+      <p>${body}</p>
+      ${role === "Expert" ? `<button type="button" class="btn" data-new-case>新增 Case</button>` : ""}
+    </section>`;
+}
+
 function sidebar(stats) {
-  const open = state.sidebarOpen;
   const buttons = VIEWS_BY_ROLE[state.user.role].map((id) => {
-    const { label, icon, count } = VIEWS[id];
+    const view = VIEWS[id];
+    const count = view.count?.(stats);
     return `
-      <button type="button" class="dash-nav-btn${state.view === id ? " active" : ""}"
-        data-view="${id}" aria-label="${label}">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">${icon}</svg>
-        <span class="dash-nav-label">${label}</span>
-        <span class="dash-nav-count">${count(stats)}</span>
+      <button type="button" class="nav-btn" data-view="${id}"${
+        state.view === id ? ' aria-current="page"' : ""
+      }>
+        ${icon(view.icon)}
+        <span class="nav-label">${view.label}</span>
+        ${count ? `<span class="nav-count">${count}</span>` : ""}
       </button>`;
   });
-  return `
-    <aside class="dash-sidebar${open ? " is-open" : ""}">
-      <button type="button" class="dash-sidebar-toggle" id="sidebar-toggle"
-        aria-label="${open ? "收起側邊欄" : "展開側邊欄"}" aria-expanded="${open}">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <polyline points="${open ? "15 18 9 12 15 6" : "9 18 15 12 9 6"}" />
-        </svg>
-      </button>
-      <nav class="dash-nav" aria-label="任務篩選">${buttons.join("")}</nav>
-    </aside>`;
+  return `<nav class="dash-nav" aria-label="檢視">${buttons.join("")}</nav>`;
 }
 
 function topBar() {
+  const { unreadCount } = state;
   return `
     <header class="dash-top">
-      <div class="dash-top-left">
-        <div class="dash-brand">
-          <img class="dash-brand__logo" src="/img/cosmo-logo-dash.png" alt="COSMOMATE" />
-        </div>
-        ${casePicker()}
-      </div>
-      <div class="dash-top-right">
-        <span>${escapeHtml(state.user.display_name)}</span>
+      <img class="dash-logo" src="/img/logo.webp" alt="COSMOMATE" width="158" height="28" />
+      ${casePicker()}
+      <div class="dash-user">
+        <span class="dash-user-name">${escapeHtml(state.user.display_name)}</span>
         <span class="role-pill">${state.user.role}</span>
-        <button type="button" class="dash-icon-btn" id="notif-btn" aria-label="通知">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-            <path d="M6 9a6 6 0 1 1 12 0c0 7 3 7 3 9H3c0-2 3-2 3-9"/>
-            <path d="M10 20a2 2 0 0 0 4 0"/>
-          </svg>
+        <button type="button" class="icon-btn" id="notif-btn" aria-expanded="false"
+          aria-controls="notif-panel" aria-label="${unreadCount ? `通知，${unreadCount} 則未讀` : "通知"}">
+          ${icon(`<path d="M6 9a6 6 0 1 1 12 0c0 7 3 7 3 9H3c0-2 3-2 3-9"/><path d="M10 20a2 2 0 0 0 4 0"/>`)}
           ${unreadBadge()}
         </button>
-        <button type="button" class="dash-icon-btn" id="logout-btn" aria-label="登出" title="登出">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
-            <polyline points="16 17 21 12 16 7"/>
-            <line x1="21" y1="12" x2="9" y2="12"/>
-          </svg>
+        <button type="button" class="icon-btn" id="logout-btn" aria-label="登出" title="登出">
+          ${icon(`<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>`)}
         </button>
       </div>
     </header>`;
@@ -148,90 +165,114 @@ function topBar() {
 
 function casePicker() {
   const { role } = state.user;
-  if (role === "Student") return "";
-  if (role === "Admin") return `<span class="stat-sub">Admin 請使用 /docs</span>`;
-  if (role === "Parent" && !state.cases.length) return `<span class="stat-sub">尚無 Case</span>`;
+  if (role === "Student" || !state.cases.length) return "";
 
   const options = state.cases.map(
     (c) => `
       <option value="${c.case_id}"${c.case_id === state.selectedCaseId ? " selected" : ""}>
-        ${escapeHtml(caseTitle(c))} · ${escapeHtml(c.student_name)}
+        ${escapeHtml(caseTitle(c))}（${escapeHtml(c.student_name)}）
       </option>`
   );
   return `
-    <select class="dash-case-select" id="case-select" aria-label="選擇 Case">
-      ${options.join("") || `<option value="" disabled selected>尚無 Case</option>`}
-      ${role === "Expert" ? `<option value="${NEW_CASE}">＋ 新增 Case</option>` : ""}
-    </select>`;
+    <div class="case-picker">
+      <select class="select" id="case-select" aria-label="選擇 Case">${options.join("")}</select>
+      ${
+        role === "Expert"
+          ? `<button type="button" class="icon-btn" data-new-case aria-label="新增 Case" title="新增 Case">
+              ${icon(`<path d="M12 5v14M5 12h14"/>`)}
+            </button>`
+          : ""
+      }
+    </div>`;
 }
 
 function unreadBadge() {
   if (!state.unreadCount) return "";
-  return `<span class="dash-badge">${state.unreadCount > 99 ? "99+" : state.unreadCount}</span>`;
+  return `<span class="badge">${state.unreadCount > 99 ? "99+" : state.unreadCount}</span>`;
 }
 
 /** Updates the bell alone, for when the rest of the page must stay as it is. */
 export function paintUnreadBadge() {
   const bell = document.getElementById("notif-btn");
-  bell?.querySelector(".dash-badge")?.remove();
+  bell?.querySelector(".badge")?.remove();
   bell?.insertAdjacentHTML("beforeend", unreadBadge());
 }
 
-function notificationPanel() {
-  const items = state.notifications.map(
-    (n) => `
-      <li class="notif-item${n.is_read ? "" : " unread"}" data-notif-id="${n.notification_id}" data-case-id="${n.case_id}">
-        <div>${n.type === "task_completed" ? "任務已完成" : "新任務指派"}：${escapeHtml(n.task_title)}</div>
-        <small>${escapeHtml(n.actor_name)}（${n.actor_role}）· ${formatTime(n.created_at)}</small>
-      </li>`
-  );
+function notificationItem(n) {
   return `
-    <div class="notif-panel" id="notif-panel">
-      <div class="notif-panel-head">
-        <strong>通知</strong>
-        <button type="button" class="dash-ghost small" id="mark-all-read">全部已讀</button>
-      </div>
-      <ul class="notif-list">${items.join("") || `<li class="empty">目前沒有通知</li>`}</ul>
-    </div>`;
+    <li>
+      <button type="button" class="notif-item${n.is_read ? "" : " unread"}"
+        data-notif-id="${n.notification_id}" data-case-id="${n.case_id}">
+        <span>${n.type === "task_completed" ? "任務已完成" : "新任務指派"}：${escapeHtml(n.task_title)}</span>
+        <small>${escapeHtml(n.actor_name)}（${n.actor_role}）${formatTime(n.created_at)}</small>
+      </button>
+    </li>`;
 }
 
-function levelBadge(level) {
+async function fillNotifications(panel) {
+  try {
+    const items = await api("/notifications");
+    panel.querySelector(".notif-list").innerHTML =
+      items.map(notificationItem).join("") || `<li class="empty">目前沒有通知</li>`;
+    panel.querySelector("#mark-all-read").hidden = items.every((n) => n.is_read);
+  } catch (err) {
+    setError(err.message);
+  }
+}
+
+function levelCard(done) {
+  const level = studentLevel(done);
+  const left = tasksToNextLevel(done);
+  const earned = left == null ? TASKS_PER_LEVEL : TASKS_PER_LEVEL - left;
+  const steps = Array.from(
+    { length: TASKS_PER_LEVEL },
+    (_, i) => `<span${i < earned ? ' class="is-earned"' : ""}></span>`
+  );
   return `
-    <div class="level-row">
-      <article class="student-profile" aria-label="目前等級 ${level}">
-        <div class="stat-card stat-card--level">
-          <img src="${levelImage(level)}" alt="" />
-        </div>
-        <p class="student-level-label">Level ${level}</p>
-      </article>
-    </div>`;
+    <section class="level-card" aria-label="目前等級">
+      <img src="${levelImage(level)}" alt="" width="84" height="84" />
+      <div>
+        <h2>Level ${level}</h2>
+        <p>${left == null ? "已經升到最高等級" : `再完成 ${left} 個任務就升上 Level ${level + 1}`}</p>
+        <div class="level-steps" aria-hidden="true">${steps.join("")}</div>
+      </div>
+    </section>`;
 }
 
 function progressCard({ total, done, pct }) {
   return `
-    <article class="stat-card stat-card--progress">
-      <p class="stat-label">所有任務完成度</p>
-      <p class="stat-value">${pct}%</p>
-      <p class="stat-sub">${done} / ${total} 已完成</p>
-      <div class="progress-bar" aria-hidden="true"><span style="width:${pct}%"></span></div>
+    <article class="card progress-card">
+      <h3 class="card-title">任務完成度</h3>
+      <p class="progress-value">${pct}<small>%</small></p>
+      <p class="progress-sub">${total ? `${total} 個任務，完成了 ${done} 個` : "還沒有任務"}</p>
+      <div class="progress-bar" role="progressbar" aria-label="任務完成度"
+        aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}">
+        <span style="width:${pct}%"></span>
+      </div>
     </article>`;
 }
 
-function taskSection({ total, done }) {
-  const selected = selectedCase();
+function taskSummary({ total, done, open }) {
+  if (state.user.role === "Student") {
+    if (!total) return "目前沒有任務";
+    return open ? `還有 ${open} 個任務等你完成` : "任務全部完成了";
+  }
+  const name = escapeHtml(caseTitle(selectedCase()));
+  return state.view === "history"
+    ? `${name}：共 ${total} 筆，依指派人分組`
+    : `${name}：${open} 個未完成，${done} 個已完成`;
+}
+
+function taskSection(stats) {
   return `
     <section class="task-section">
-      <div class="task-section-head">
+      <header class="section-head">
         <div>
-          <h2>${VIEWS[state.view].label}（${total}）</h2>
-          <p>${
-            selected
-              ? `${escapeHtml(caseTitle(selected))} · 本案共 ${total} 筆，已完成 ${done}`
-              : "請選擇 Case"
-          }</p>
+          <h2>${VIEWS[state.view].label}</h2>
+          <p>${taskSummary(stats)}</p>
         </div>
-        ${selected ? taskSectionButton() : ""}
-      </div>
+        ${taskSectionButton()}
+      </header>
       <div id="task-boards"></div>
     </section>`;
 }
@@ -239,111 +280,105 @@ function taskSection({ total, done }) {
 function taskSectionButton() {
   const { role } = state.user;
   if (state.view === "history") {
-    return role === "Expert"
-      ? `<button type="button" class="dash-btn danger" id="clear-history-btn">清空</button>`
+    return role === "Expert" && state.tasks.length
+      ? `<button type="button" class="btn btn--danger" id="clear-history-btn">清空紀錄</button>`
       : "";
   }
   const label = ASSIGN_LABELS[role];
-  return label ? `<button type="button" class="dash-btn" id="assign-btn">${label}</button>` : "";
+  return label ? `<button type="button" class="btn" id="assign-btn">${label}</button>` : "";
 }
 
 function bindShell() {
   const on = (id, type, handler) => document.getElementById(id)?.addEventListener(type, handler);
-
-  on("sidebar-toggle", "click", () => {
-    state.sidebarOpen = !state.sidebarOpen;
+  const rerender = (change) => () => {
+    change();
     renderApp();
-  });
+  };
+
   on("logout-btn", "click", () => endSession());
-  on("case-select", "change", changeCase);
-  on("notif-btn", "click", toggleNotifications);
-  on("mark-all-read", "click", (e) => {
-    submitOnce(e.target, async () => {
-      await api("/notifications/read", { method: "POST", body: {} });
-      await refreshUnread();
-      await loadNotifications();
-      renderApp();
-    });
+  on("case-select", "change", (e) => showCase(Number(e.target.value)));
+  document.querySelectorAll("[data-new-case]").forEach((button) => {
+    button.addEventListener("click", () => openNewCase(renderApp));
   });
   on("assign-btn", "click", () => openAssign(ASSIGN_LABELS[state.user.role], renderApp));
   on("clear-history-btn", "click", () => openClearHistory(renderApp));
+  on("cal-prev", "click", rerender(() => moveMonth(-1)));
+  on("cal-next", "click", rerender(() => moveMonth(1)));
   on("status-range", "change", (e) => {
     state.statusRangeDays = Number(e.target.value);
     renderApp();
   });
-  on("cal-prev", "click", () => {
-    moveMonth(-1);
-    renderApp();
+
+  const panel = document.getElementById("notif-panel");
+  on("notif-btn", "click", () => {
+    showNotifications(panel.hidden);
+    if (!panel.hidden) fillNotifications(panel);
   });
-  on("cal-next", "click", () => {
-    moveMonth(1);
-    renderApp();
+  panel.addEventListener("click", (e) => {
+    const item = e.target.closest("[data-notif-id]");
+    if (item) openNotification(item.dataset);
+  });
+  on("mark-all-read", "click", (e) => {
+    submitOnce(e.target, async () => {
+      await api("/notifications/read", { method: "POST", body: {} });
+      await Promise.all([refreshUnread(), fillNotifications(panel)]);
+      paintUnreadBadge();
+    });
   });
 
   document.querySelectorAll("[data-view]").forEach((button) => {
     button.addEventListener("click", () => {
       state.view = button.dataset.view;
       state.error = "";
-      closeTaskPanels();
-      state.expandedStacks.clear();
+      resetTaskList();
       renderApp();
+      scrollTo(0, 0);
     });
   });
-  document.querySelectorAll("[data-notif-id]").forEach((item) => {
-    item.addEventListener("click", () => openNotification(item.dataset));
-  });
 }
 
-async function changeCase({ target }) {
-  if (target.value === NEW_CASE) {
-    target.value = state.selectedCaseId ?? "";
-    openNewCase(renderApp);
-    return;
-  }
+/** Opens or closes the notification panel. The keyboard goes in with it, and back to the bell. */
+function showNotifications(open) {
+  const panel = document.getElementById("notif-panel");
+  const bell = document.getElementById("notif-btn");
+  if (!panel || panel.hidden === !open) return;
+  const wasInside = panel.contains(document.activeElement);
+  panel.hidden = !open;
+  bell.setAttribute("aria-expanded", open);
+  if (open) panel.focus();
+  else if (wasInside) bell.focus();
+}
+
+/** Pressing anywhere outside the panel closes it, and so does Escape. */
+document.addEventListener("pointerdown", (e) => {
+  if (!e.target.closest("#notif-panel, #notif-btn")) showNotifications(false);
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") showNotifications(false);
+});
+
+/** Shows another case. A failure leaves the page as it was, with the reason on it. */
+async function showCase(caseId, markRead) {
+  const before = state.selectedCaseId;
+  // A case created since the page was loaded is not among the cases yet.
+  const known = state.cases.some((c) => c.case_id === caseId);
   setError("");
   try {
-    await showCase(Number(target.value));
-    renderApp();
+    await markRead?.();
+    state.selectedCaseId = caseId;
+    resetTaskList();
+    await Promise.all([known ? loadTasks() : loadCases(caseId), refreshUnread()]);
   } catch (err) {
-    setError(err.message);
-  }
-}
-
-async function showCase(caseId) {
-  state.selectedCaseId = caseId;
-  closeTaskPanels();
-  state.expandedStacks.clear();
-  await loadTasks();
-}
-
-async function toggleNotifications() {
-  state.showNotifPanel = !state.showNotifPanel;
-  if (state.showNotifPanel) {
-    try {
-      await Promise.all([loadNotifications(), loadTasks()]);
-      await refreshUnread();
-    } catch (err) {
-      setError(err.message);
-    }
+    state.selectedCaseId = before;
+    state.error = err.message;
   }
   if (state.user) renderApp();
 }
 
-async function openNotification({ notifId, caseId }) {
-  try {
-    await api("/notifications/read", { method: "POST", body: { ids: [Number(notifId)] } });
-    await showCase(Number(caseId));
-    await refreshUnread();
-    state.showNotifPanel = false;
-    renderApp();
-  } catch (err) {
-    setError(err.message);
-  }
+/** Opening a notification marks it read and shows the tasks of the case it is about. */
+function openNotification({ notifId, caseId }) {
+  state.view = "open";
+  showCase(Number(caseId), () =>
+    api("/notifications/read", { method: "POST", body: { ids: [Number(notifId)] } })
+  );
 }
-
-/** Pressing anywhere but the bell or something to click in the panel closes the panel. */
-document.addEventListener("pointerdown", (e) => {
-  if (!state.showNotifPanel || e.target.closest("#notif-btn, #mark-all-read, [data-notif-id]")) return;
-  state.showNotifPanel = false;
-  document.getElementById("notif-panel")?.remove();
-});

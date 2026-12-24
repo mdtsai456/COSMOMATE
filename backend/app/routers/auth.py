@@ -23,7 +23,7 @@ def login(body: LoginRequest, conn: Database) -> LoginResponse:
         or not user["password_hash"]
         or not verify_password(body.password, user["password_hash"])
     ):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid username or password")
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "帳號或密碼不正確")
 
     return LoginResponse(
         access_token=create_access_token(user["user_id"], user["role"]),
@@ -41,7 +41,7 @@ def me(user: CurrentUser) -> dict[str, Any]:
 def list_users_by_role(
     user: CurrentUser, conn: Database, role: Literal["Student", "Parent"]
 ) -> list[dict[str, Any]]:
-    require_role(user, "Expert", "Admin", detail="Only Expert or Admin can list users")
+    require_role(user, "Expert", "Admin", detail="只有專家與管理者可以查看使用者")
     rows = conn.execute(
         """
         SELECT user_id, username, display_name, role

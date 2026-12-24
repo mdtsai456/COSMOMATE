@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
 
-from app.routers.assignments import expand_recurring_dates
+from app.routers.assignments import expand_recurring_dates, parse_start_date
 from tests.conftest import auth_header, login, primary_case_id
 
 
@@ -75,3 +75,18 @@ def _assign_recurring(client: TestClient, task: dict[str, str]) -> Response:
             "recurring": {"daily_duration": "30分鐘", "times_per_week": 1, "weeks": 2},
         },
     )
+
+
+def test_a_plan_without_a_start_date_starts_on_the_day_it_is_in_taiwan(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """At 23:30 UTC it is already the next morning in Taiwan."""
+
+    class LateEvening(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 8, 18, 23, 30, tzinfo=timezone.utc).astimezone(tz)
+
+    monkeypatch.setattr("app.taiwan.datetime", LateEvening)
+    assert parse_start_date(None) == date(2026, 8, 19)
+    assert parse_start_date("2026/8/5") == date(2026, 8, 5)

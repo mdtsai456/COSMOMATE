@@ -11,7 +11,7 @@ from app.schemas import AdminUserOut, CaseOut, Role
 
 
 def require_admin(user: CurrentUser) -> None:
-    require_role(user, "Admin", detail="Admin access required")
+    require_role(user, "Admin", detail="需要管理者權限")
 
 
 router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(require_admin)])

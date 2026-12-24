@@ -7,12 +7,13 @@ import pytest
 from botocore.exceptions import ClientError
 
 from app.db import get_connection, init_db
-from app.sqlite_backup import TAIPEI, backup_and_verify, checksum, latest_run
+from app.sqlite_backup import backup_and_verify, checksum, latest_run
+from app.taiwan import TAIWAN_TIME
 
 
 def test_backup_day_changes_at_three_am():
-    assert latest_run(datetime(2026, 11, 24, 2, 59, tzinfo=TAIPEI)).day == 23
-    assert latest_run(datetime(2026, 11, 24, 3, 0, tzinfo=TAIPEI)).day == 24
+    assert latest_run(datetime(2026, 11, 24, 2, 59, tzinfo=TAIWAN_TIME)).day == 23
+    assert latest_run(datetime(2026, 11, 24, 3, 0, tzinfo=TAIWAN_TIME)).day == 24
 
 
 def test_daily_object_survives_restart_and_is_checked_on_download(tmp_path, monkeypatch):

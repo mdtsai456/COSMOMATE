@@ -17,13 +17,11 @@ const signedOut = () => ({
   replyingToId: null,
   editingTaskId: null,
   unreadCount: 0,
-  notifications: [],
-  showNotifPanel: false,
   calendarMonth: null,
-  expandedStacks: new Set(),
+  /** Boards the user opened or closed, by name; the others keep their usual state. */
+  boardsOpen: {},
   statusRangeDays: 14,
   appEntered: false,
-  sidebarOpen: false,
 });
 
 export const state = { ...signedOut(), token: localStorage.getItem(TOKEN_KEY) || "" };
@@ -50,7 +48,9 @@ export function closeComments() {
   state.replyingToId = null;
 }
 
-export function closeTaskPanels() {
+/** Leaves the task list as it is first seen: nothing being edited, read or unfolded. */
+export function resetTaskList() {
   closeComments();
   state.editingTaskId = null;
+  state.boardsOpen = {};
 }

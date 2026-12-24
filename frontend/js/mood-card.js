@@ -4,6 +4,9 @@ import { escapeHtml } from "./html.js";
 import { MOODS, moodImage, moodLabel } from "./moods.js";
 import { state } from "./state.js";
 
+const moodPicture = (mood) =>
+  `<img src="${moodImage(mood)}" alt="${moodLabel(mood)}" width="36" height="36" />`;
+
 /** Starts from what is saved, once per case and day, so rendering again keeps unsaved input. */
 function startDraft(today) {
   const key = `${state.selectedCaseId}:${today}`;
@@ -19,92 +22,65 @@ function moodWeek() {
   const days = daysEnding(today, 7).map((key) => {
     const mood = state.moods.find((m) => m.entry_date === key)?.mood;
     return `
-      <div class="mood-week-day${key === today ? " is-today" : ""}" title="${
-        mood ? moodLabel(mood) : "尚未紀錄"
-      }">
+      <div class="mood-week-day${key === today ? " is-today" : ""}">
         <span>${WEEKDAYS[new Date(`${key}T00:00`).getDay()]}</span>
-        ${
-          mood
-            ? `<img src="${moodImage(mood)}" alt="${moodLabel(mood)}" />`
-            : `<span class="mood-week-empty" aria-hidden="true"></span>`
-        }
+        ${mood ? moodPicture(mood) : `<span class="mood-week-empty" title="沒有紀錄"></span>`}
       </div>`;
   });
-  return `<div class="mood-week" aria-label="本週心情">${days.join("")}</div>`;
+  return `<div class="mood-week" role="group" aria-label="最近七天的心情">${days.join("")}</div>`;
+}
+
+/** What the student fills in each day. */
+function moodForm() {
+  const picks = MOODS.map(
+    (m) => `
+      <button type="button" class="mood-pick" data-mood="${m.id}"
+        aria-pressed="${state.moodPick === m.id}">
+        <img src="${moodImage(m.id)}" alt="" width="64" height="64" />
+        ${m.label}
+      </button>`
+  );
+  return `
+    <div class="mood-picks" role="group" aria-label="今天的心情">${picks.join("")}</div>
+    <textarea class="mood-note" id="mood-note" maxlength="80" rows="2" aria-label="今天的一句話"
+      placeholder="用一句話記下今天的感覺…">${escapeHtml(state.moodNote)}</textarea>
+    <div class="mood-actions">
+      <span class="note" id="mood-saved" role="status"></span>
+      <button type="button" class="btn" id="mood-save">儲存今天的心情</button>
+    </div>`;
+}
+
+/** What the parent and the expert read of today. */
+function moodToday(saved) {
+  if (!saved) return `<p class="note">今天還沒有心情紀錄</p>`;
+  return `<p class="mood-saved"><strong>${moodLabel(saved.mood)}</strong>${
+    saved.note ? `　${escapeHtml(saved.note)}` : ""
+  }</p>`;
 }
 
 export function moodCard() {
-  if (!state.selectedCaseId) {
-    return `
-      <article class="stat-card stat-card--mood">
-        <div class="mood-head"><h3>心情札記</h3></div>
-        <p class="mood-empty">請先選擇 Case</p>
-      </article>`;
-  }
-
   const today = todayKey();
   startDraft(today);
-  const saved = state.moods.find((m) => m.entry_date === today);
-  const recent = state.moods
-    .filter((m) => m.entry_date !== today)
-    .slice(0, 3);
-
-  const picksHtml = state.user.role === "Student"
-    ? `<div class="mood-picks">
-        ${MOODS.map(
-          (m) => `
-          <button type="button" class="mood-pick${
-            state.moodPick === m.id ? " active" : ""
-          }" data-mood="${m.id}" aria-pressed="${
-            state.moodPick === m.id ? "true" : "false"
-          }" aria-label="${m.label}">
-            <img src="${moodImage(m.id)}" alt="" />
-            <small>${m.label}</small>
-          </button>`
-        ).join("")}
-      </div>
-      <textarea class="mood-note" id="mood-note" maxlength="80" rows="2" placeholder="用一句話記下今天的感覺…">${escapeHtml(
-        state.moodNote
-      )}</textarea>
-      <div class="mood-actions">
-        <button type="button" class="dash-btn" id="mood-save">紀錄</button>
-      </div>`
-    : saved
-      ? `<p class="mood-saved"><strong>${escapeHtml(
-          moodLabel(saved.mood)
-        )}</strong>${
-          saved.note ? ` · ${escapeHtml(saved.note)}` : ""
-        }</p>`
-      : `<p class="mood-empty">這天還沒有心情紀錄</p>`;
-
-  const recentHtml = recent.length
-    ? `<ul class="mood-recent" aria-label="最近紀錄">
-        ${recent
-          .map(
-            (m) => `
-          <li>
-            <img src="${moodImage(m.mood)}" alt="${escapeHtml(
-              moodLabel(m.mood)
-            )}" />
-            <time datetime="${escapeHtml(m.entry_date)}">${shortDay(
-              m.entry_date
-            )}</time>
-            <p>${escapeHtml(m.note || moodLabel(m.mood))}</p>
-          </li>`
-          )
-          .join("")}
-      </ul>`
-    : "";
+  const recent = state.moods.filter((m) => m.entry_date !== today).slice(0, 3);
+  const recentHtml = recent.map(
+    (m) => `
+      <li>
+        ${moodPicture(m.mood)}
+        <time datetime="${escapeHtml(m.entry_date)}">${shortDay(m.entry_date)}</time>
+        <p>${escapeHtml(m.note || moodLabel(m.mood))}</p>
+      </li>`
+  );
 
   return `
-    <article class="stat-card stat-card--mood">
-      <div class="mood-head">
-        <h3>心情札記</h3>
-        <p class="mood-date">今天</p>
-      </div>
+    <article class="card mood-card">
+      <h3 class="card-title">心情札記</h3>
       ${moodWeek()}
-      ${picksHtml}
-      ${recentHtml}
+      ${
+        state.user.role === "Student"
+          ? moodForm()
+          : moodToday(state.moods.find((m) => m.entry_date === today))
+      }
+      ${recent.length ? `<ul class="mood-recent" aria-label="前幾天的紀錄">${recentHtml.join("")}</ul>` : ""}
     </article>`;
 }
 
@@ -113,10 +89,7 @@ export function bindMoodCard() {
   picks.forEach((pick) => {
     pick.addEventListener("click", () => {
       state.moodPick = pick.dataset.mood;
-      picks.forEach((el) => {
-        el.classList.toggle("active", el === pick);
-        el.setAttribute("aria-pressed", el === pick);
-      });
+      picks.forEach((el) => el.setAttribute("aria-pressed", el === pick));
     });
   });
 
@@ -125,20 +98,19 @@ export function bindMoodCard() {
   });
 
   const save = document.getElementById("mood-save");
-  save?.addEventListener("click", async () => {
+  save?.addEventListener("click", () => {
     if (!state.moodPick) {
       setError("請先選一個心情");
       return;
     }
-    save.textContent = "儲存中…";
-    await submitOnce(save, async () => {
+    submitOnce(save, async () => {
       const saved = await api(`/cases/${state.selectedCaseId}/moods`, {
         method: "PUT",
         body: { mood: state.moodPick, note: state.moodNote, entry_date: todayKey() },
       });
       state.moods = [saved, ...state.moods.filter((m) => m.entry_date !== saved.entry_date)];
       document.querySelector(".mood-week").outerHTML = moodWeek();
+      document.getElementById("mood-saved").textContent = "已儲存";
     });
-    save.textContent = "紀錄";
   });
 }

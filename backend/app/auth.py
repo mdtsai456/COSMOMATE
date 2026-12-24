@@ -47,7 +47,7 @@ def get_current_user(
         user_id = int(payload["sub"])
     except (jwt.PyJWTError, KeyError, ValueError, TypeError):
         raise HTTPException(
-            status.HTTP_401_UNAUTHORIZED, "Invalid or expired token"
+            status.HTTP_401_UNAUTHORIZED, "登入已失效，請重新登入"
         ) from None
 
     user = conn.execute(
@@ -59,7 +59,7 @@ def get_current_user(
         (user_id,),
     ).fetchone()
     if user is None:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "User not found or inactive")
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "帳號不存在或已停用")
     return dict(user)
 
 

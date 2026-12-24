@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager, closing, suppress
 from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
@@ -23,12 +24,27 @@ mimetypes.add_type("image/webp", ".webp")
 mimetypes.add_type("font/woff2", ".woff2")
 
 
-class RevalidatedFiles(StaticFiles):
-    """Browsers keep each file but ask whether it changed, so a deploy never mixes versions."""
+# The page loads nothing from other sites, and runs no script it did not ship.
+CONTENT_SECURITY_POLICY = (
+    "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+    "object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+)
 
-    def file_response(self, *args, **kwargs) -> Response:
-        response = super().file_response(*args, **kwargs)
-        response.headers["Cache-Control"] = "no-cache"
+
+class SiteFiles(StaticFiles):
+    """Browsers keep each file but ask whether it changed, so a deploy never mixes versions.
+
+    Font slices are named after their content, so those are kept without asking.
+    """
+
+    def file_response(self, full_path, *args, **kwargs) -> Response:
+        response = super().file_response(full_path, *args, **kwargs)
+        named_by_content = Path(full_path).suffix == ".woff2"
+        response.headers["Cache-Control"] = (
+            "public, max-age=31536000, immutable" if named_by_content else "no-cache"
+        )
+        response.headers["Content-Security-Policy"] = CONTENT_SECURITY_POLICY
+        response.headers["X-Content-Type-Options"] = "nosniff"
         return response
 
 
@@ -49,6 +65,8 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="Perfect Co-parenting API", lifespan=lifespan)
+# Scripts, styles and task lists shrink to a fraction; images and fonts are left as they are.
+app.add_middleware(GZipMiddleware, minimum_size=1024)
 for module in (auth, admin, cases, moods, assignments, tasks, notifications, watch):
     app.include_router(module.router)
 
@@ -63,4 +81,4 @@ def redirect_old_address() -> RedirectResponse:
     return RedirectResponse("/")
 
 
-app.mount("/", RevalidatedFiles(directory=FRONTEND_DIR, html=True))
+app.mount("/", SiteFiles(directory=FRONTEND_DIR, html=True))
