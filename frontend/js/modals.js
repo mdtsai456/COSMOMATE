@@ -2,6 +2,7 @@ import { api, setError, submitOnce } from "./api.js";
 import { loadCases, loadTasks, refreshUnread } from "./data.js";
 import { todayKey } from "./dates.js";
 import { escapeHtml } from "./html.js";
+import { enterOverlay } from "./place.js";
 import { closeComments, state } from "./state.js";
 
 const ERROR = `<p class="error" role="alert" data-error></p>`;
@@ -9,7 +10,7 @@ const CANCEL = `<button type="button" class="btn btn--quiet" data-cancel>取消<
 
 /**
  * Shows a dialog until it is cancelled or the page is rendered again.
- * The browser keeps the keyboard inside it and closes it on Escape.
+ * The browser keeps the keyboard inside it and closes it on Escape; Back closes it too.
  */
 function openDialog(html, kind = "") {
   const slot = document.getElementById("modal-root");
@@ -28,6 +29,7 @@ function openDialog(html, kind = "") {
   });
   dialog.addEventListener("close", closed);
   dialog.showModal();
+  enterOverlay();
   return dialog;
 }
 

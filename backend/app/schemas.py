@@ -1,11 +1,16 @@
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 
 
 Role = Literal["Student", "Parent", "Expert", "Admin"]
+
+# Text people type is trimmed on the way in. Required text may not be blank,
+# and optional text that is blank counts as left out.
+Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+OptionalText = Annotated[str | None, AfterValidator(lambda text: (text or "").strip() or None)]
 
 
 class LoginRequest(BaseModel):
@@ -54,17 +59,17 @@ class CaseOut(BaseModel):
 class CaseCreateRequest(BaseModel):
     student_id: int
     parent_id: int
-    case_name: str | None = Field(default=None, min_length=1)
+    case_name: OptionalText = None
 
 
 class TaskItemIn(BaseModel):
-    title: str = Field(min_length=1)
-    content: str | None = None
-    deadline: str | None = None
+    title: Text
+    content: OptionalText = None
+    deadline: OptionalText = None
 
 
 class RecurringPlanIn(BaseModel):
-    daily_duration: str = Field(min_length=1, max_length=40)
+    daily_duration: Text = Field(max_length=40)
     times_per_week: int = Field(ge=1, le=7)
     weeks: int = Field(ge=1, le=12)
 
@@ -101,13 +106,13 @@ class AssignmentCreateResponse(BaseModel):
 
 class TaskUpdateRequest(BaseModel):
     # May be left out, but never null: every task has a title.
-    title: str = Field(default="", min_length=1)
-    content: str | None = None
-    deadline: str | None = None
+    title: Text = ""
+    content: OptionalText = None
+    deadline: OptionalText = None
 
 
 class CommentCreateRequest(BaseModel):
-    content: str = Field(min_length=1, max_length=2000)
+    content: Text = Field(max_length=2000)
     parent_comment_id: int | None = None
 
 
@@ -163,5 +168,5 @@ class MoodJournalOut(BaseModel):
 
 class MoodUpsertRequest(BaseModel):
     mood: MoodKind
-    note: str | None = Field(default=None, max_length=80)
+    note: OptionalText = Field(default=None, max_length=80)
     entry_date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")

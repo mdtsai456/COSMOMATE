@@ -3,8 +3,9 @@
 import { api } from "./api.js";
 import { state } from "./state.js";
 
-export async function loadSession() {
-  [state.user] = await Promise.all([api("/me"), loadCases(), refreshUnread()]);
+/** `caseId` is the case to show, if the user turns out to have it. */
+export async function loadSession(caseId) {
+  [state.user] = await Promise.all([api("/me"), loadCases(caseId), refreshUnread()]);
 }
 
 /** The user's cases. `selected` is the one shown if it is among them, or else the newest. */
@@ -15,15 +16,16 @@ export async function loadCases(selected = state.selectedCaseId) {
   await loadTasks();
 }
 
-/** Tasks and moods of the selected case. */
+/** Tasks and moods of the selected case. An answer for a case the user has left is dropped. */
 export async function loadTasks() {
   const caseId = state.selectedCaseId;
-  [state.tasks, state.moods] = caseId
+  const [tasks, moods] = caseId
     ? await Promise.all([
         api(`/cases/${caseId}/tasks`),
         api(`/cases/${caseId}/moods`).catch(() => []),
       ])
     : [[], []];
+  if (caseId === state.selectedCaseId) Object.assign(state, { tasks, moods });
 }
 
 /** Returns whether new notifications arrived, in which case the tasks were reloaded too. */

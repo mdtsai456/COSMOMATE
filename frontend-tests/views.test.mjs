@@ -52,8 +52,8 @@ test("the calendar marks one-off and periodic deadlines, and its days are not bu
   ];
   const html = calendarCard();
   assert.match(html, /2026年 2月/);
-  assert.match(html, /<div class="cal-day has-deadline">3<\/div>/);
-  assert.match(html, /<div class="cal-day has-periodic">4<\/div>/);
+  assert.match(html, /<div class="cal-day has-deadline">3<span class="sr-only">：任務截止<\/span><\/div>/);
+  assert.match(html, /<div class="cal-day has-periodic">4<span class="sr-only">：週期任務<\/span><\/div>/);
   assert.match(html, /<div class="cal-day">5<\/div>/);
   assert.match(html, /<div class="cal-day">28<\/div>\s*<\/div>/);
 });

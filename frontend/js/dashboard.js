@@ -7,10 +7,11 @@ import { escapeHtml } from "./html.js";
 import { openAssign, openClearHistory, openNewCase } from "./modals.js";
 import { bindMoodCard, moodCard } from "./mood-card.js";
 import { showPage } from "./page.js";
+import { enterOverlay, isHere, recordPlace } from "./place.js";
 import { completion, studentLevel, TASKS_PER_LEVEL, tasksToNextLevel } from "./progress.js";
 import { caseTitle, resetTaskList, selectedCase, state } from "./state.js";
 import { statusSection } from "./status.js";
-import { bindTaskBoards, renderTaskBoards } from "./task-board.js";
+import { bindTaskBoards, renderTaskBoards, revealTask } from "./task-board.js";
 
 /** The pages of the dashboard. `count` is the number shown beside the name, if any. */
 const VIEWS = {
@@ -59,10 +60,12 @@ const icon = (paths) =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
 
 export function renderApp() {
+  recordPlace();
   const stats = completion(state.tasks);
   const hasCase = Boolean(selectedCase());
   showPage("app", `
-    <div class="dash${hasCase ? "" : " dash--solo"}${state.appEntered ? "" : " fade-in"}">
+    <div class="dash${hasCase ? "" : " dash--solo"}${state.appEntered ? "" : " fade-in"}"
+      data-role="${state.user.role}">
       ${hasCase ? sidebar(stats) : ""}
       <div class="dash-main">
         ${topBar()}
@@ -202,7 +205,7 @@ function notificationItem(n) {
   return `
     <li>
       <button type="button" class="notif-item${n.is_read ? "" : " unread"}"
-        data-notif-id="${n.notification_id}" data-case-id="${n.case_id}">
+        data-notif-id="${n.notification_id}" data-case-id="${n.case_id}" data-task="${n.task_id}">
         <span>${n.type === "task_completed" ? "任務已完成" : "新任務指派"}：${escapeHtml(n.task_title)}</span>
         <small>${escapeHtml(n.actor_name)}（${n.actor_role}）${formatTime(n.created_at)}</small>
       </button>
@@ -345,8 +348,12 @@ function showNotifications(open) {
   const wasInside = panel.contains(document.activeElement);
   panel.hidden = !open;
   bell.setAttribute("aria-expanded", open);
-  if (open) panel.focus();
-  else if (wasInside) bell.focus();
+  if (open) {
+    panel.focus();
+    enterOverlay();
+  } else if (wasInside) {
+    bell.focus();
+  }
 }
 
 /** Pressing anywhere outside the panel closes it, and so does Escape. */
@@ -355,6 +362,44 @@ document.addEventListener("pointerdown", (e) => {
 });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") showNotifications(false);
+});
+
+/** Closes what is open over the page, a dialog or the notifications. Tells whether anything was. */
+function closeOverlays() {
+  const dialog = document.querySelector("dialog[open]");
+  const wasOpen = Boolean(dialog) || document.getElementById("notif-panel")?.hidden === false;
+  dialog?.close();
+  showNotifications(false);
+  return wasOpen;
+}
+
+/** Whether a place the browser remembers is one this user can be at. */
+export function canShow({ view, caseId }) {
+  return (
+    Boolean(VIEWS_BY_ROLE[state.user.role]?.includes(view)) &&
+    state.cases.some((c) => c.case_id === caseId)
+  );
+}
+
+/**
+ * Back closes what is open over the page, and the page stays.
+ * Otherwise Back and Forward return to a place the user was at.
+ */
+window.addEventListener("popstate", ({ state: place }) => {
+  if (closeOverlays() || !state.user || !place || place.overlay || !canShow(place)) return;
+  if (isHere(place)) {
+    // Back from the step an overlay left behind changes nothing, so it goes on to the place before.
+    history.back();
+    return;
+  }
+  state.view = place.view;
+  state.error = "";
+  if (place.caseId === state.selectedCaseId) {
+    resetTaskList();
+    renderApp();
+  } else {
+    showCase(place.caseId);
+  }
 });
 
 /** Shows another case. A failure leaves the page as it was, with the reason on it. */
@@ -375,10 +420,11 @@ async function showCase(caseId, markRead) {
   if (state.user) renderApp();
 }
 
-/** Opening a notification marks it read and shows the tasks of the case it is about. */
-function openNotification({ notifId, caseId }) {
+/** Opening a notification marks it read and shows the task it is about. */
+async function openNotification({ notifId, caseId, task }) {
   state.view = "open";
-  showCase(Number(caseId), () =>
+  await showCase(Number(caseId), () =>
     api("/notifications/read", { method: "POST", body: { ids: [Number(notifId)] } })
   );
+  revealTask(Number(task));
 }

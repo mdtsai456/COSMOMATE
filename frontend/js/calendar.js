@@ -34,9 +34,11 @@ export function calendarCard() {
       periodic.has(key) && "has-periodic",
       key === today && "today",
     ].filter(Boolean);
-    return `<div class="${classes.join(" ")}"${
-      key === today ? ' aria-current="date"' : ""
-    }>${i + 1}</div>`;
+    // The dots are drawn by the classes; a screen reader is told what they stand for.
+    const due = [regular.has(key) && "任務截止", periodic.has(key) && "週期任務"].filter(Boolean);
+    return `<div class="${classes.join(" ")}"${key === today ? ' aria-current="date"' : ""}>${i + 1}${
+      due.length ? `<span class="sr-only">：${due.join("、")}</span>` : ""
+    }</div>`;
   });
 
   return `

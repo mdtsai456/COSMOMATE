@@ -36,9 +36,9 @@ export function renderLogin(onLogin) {
               spellcheck="false" required />
           </label>
 
-          <label class="field">
-            <span>密碼</span>
-            <input type="password" name="password" autocomplete="current-password" required />
+          <div class="field">
+            <label for="login-password">密碼</label>
+            <input type="password" id="login-password" name="password" autocomplete="current-password" required />
             <button type="button" class="toggle-pw" id="toggle-pw" aria-label="顯示密碼" aria-pressed="false">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
                 <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
@@ -46,7 +46,7 @@ export function renderLogin(onLogin) {
                 <path class="toggle-pw__slash" d="M4 4l16 16" />
               </svg>
             </button>
-          </label>
+          </div>
 
           <p class="error" role="alert" data-error></p>
           <button type="submit" class="btn btn--wide">登入</button>

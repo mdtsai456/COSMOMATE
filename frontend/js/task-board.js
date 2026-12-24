@@ -167,6 +167,19 @@ function toggleBoard(element) {
   board.querySelector("[data-action=toggle-board]").focus({ preventScroll: true });
 }
 
+/** Opens the board a task lies in and brings the task into view. */
+export function revealTask(taskId) {
+  const task = state.tasks.find((t) => t.task_id === taskId);
+  if (!task) return;
+  const name = BOARDS_BY_VIEW[state.view].find((board) => BOARDS[board].holds(task));
+  state.boardsOpen[name] = true;
+  renderTaskBoards();
+
+  const row = document.querySelector(`#task-boards [data-task-id="${taskId}"]`);
+  row.classList.add("is-revealed");
+  row.scrollIntoView({ block: "center" });
+}
+
 /** Reloads after a change. `onSaved` renders the whole page, whose numbers changed too. */
 async function saved(onSaved) {
   await Promise.all([loadTasks(), refreshUnread()]);

@@ -194,7 +194,7 @@ export function statusSection() {
           ${
             report.hasMoods
               ? ewmaChart(report.series)
-              : `<p class="note">這段期間還沒有心情紀錄</p>`
+              : `<p class="empty">這段期間還沒有心情紀錄</p>`
           }
         </article>
         <article class="card">
@@ -213,7 +213,7 @@ export function statusSection() {
           ${
             report.hasMoods
               ? `<ul class="status-dist">${sharesHtml}</ul>`
-              : `<p class="note">尚無分布資料</p>`
+              : `<p class="empty">尚無分布資料</p>`
           }
         </article>
         <article class="card">

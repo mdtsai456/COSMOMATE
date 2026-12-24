@@ -56,13 +56,7 @@ def upsert_mood(
             updated_at = CURRENT_TIMESTAMP
         RETURNING *
         """,
-        (
-            case_id,
-            user["user_id"],
-            entry_date.isoformat(),
-            body.mood,
-            (body.note or "").strip() or None,
-        ),
+        (case_id, user["user_id"], entry_date.isoformat(), body.mood, body.note),
     ).fetchone()
     conn.commit()
     return dict(saved)
