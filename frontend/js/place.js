@@ -22,23 +22,16 @@ export function recordPlace() {
   const place = { view: state.view, caseId: state.selectedCaseId };
   const entry = history.state;
   if (place.caseId) localStorage.setItem(CASE_KEY, place.caseId);
-
-  if (entry?.dialog) {
-    // Drawing the page took the dialog away. Its step goes too, or becomes the new place.
-    if (isHere(entry)) history.back();
-    else history.replaceState(place, "");
-  } else if (!isHere(entry)) {
-    // The entry the page was opened in describes no place yet, and takes the first one.
-    history[entry ? "pushState" : "replaceState"](place, "");
-  }
+  if (isHere(entry)) return;
+  // The entry the page was opened in describes no place yet, and takes the first one.
+  // So does the step of an overlay, which went when the page was drawn.
+  history[entry && !entry.overlay ? "pushState" : "replaceState"](place, "");
 }
 
-/** An open dialog is a step of its own on top of its place, so Back closes it. */
-export function enterDialog() {
-  history.pushState({ ...history.state, dialog: true }, "");
-}
-
-/** A dialog that was closed some other way takes its step with it. */
-export function leaveDialog() {
-  if (history.state?.dialog) history.back();
+/**
+ * Something open over the page, a dialog or the notifications, is a step on top of its place,
+ * so Back closes it. Closed some other way, it leaves the step behind for the next one to use.
+ */
+export function enterOverlay() {
+  if (!history.state?.overlay) history.pushState({ ...history.state, overlay: true }, "");
 }

@@ -7,7 +7,7 @@ import { escapeHtml } from "./html.js";
 import { openAssign, openClearHistory, openNewCase } from "./modals.js";
 import { bindMoodCard, moodCard } from "./mood-card.js";
 import { showPage } from "./page.js";
-import { isHere, recordPlace } from "./place.js";
+import { enterOverlay, isHere, recordPlace } from "./place.js";
 import { completion, studentLevel, TASKS_PER_LEVEL, tasksToNextLevel } from "./progress.js";
 import { caseTitle, resetTaskList, selectedCase, state } from "./state.js";
 import { statusSection } from "./status.js";
@@ -348,8 +348,12 @@ function showNotifications(open) {
   const wasInside = panel.contains(document.activeElement);
   panel.hidden = !open;
   bell.setAttribute("aria-expanded", open);
-  if (open) panel.focus();
-  else if (wasInside) bell.focus();
+  if (open) {
+    panel.focus();
+    enterOverlay();
+  } else if (wasInside) {
+    bell.focus();
+  }
 }
 
 /** Pressing anywhere outside the panel closes it, and so does Escape. */
@@ -360,6 +364,15 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") showNotifications(false);
 });
 
+/** Closes what is open over the page, a dialog or the notifications. Tells whether anything was. */
+function closeOverlays() {
+  const dialog = document.querySelector("dialog[open]");
+  const wasOpen = Boolean(dialog) || document.getElementById("notif-panel")?.hidden === false;
+  dialog?.close();
+  showNotifications(false);
+  return wasOpen;
+}
+
 /** Whether a place the browser remembers is one this user can be at. */
 export function canShow({ view, caseId }) {
   return (
@@ -368,14 +381,17 @@ export function canShow({ view, caseId }) {
   );
 }
 
-/** Back closes an open dialog. Otherwise Back and Forward return to a place the user was at. */
+/**
+ * Back closes what is open over the page, and the page stays.
+ * Otherwise Back and Forward return to a place the user was at.
+ */
 window.addEventListener("popstate", ({ state: place }) => {
-  const dialog = document.querySelector("dialog[open]");
-  if (dialog) {
-    dialog.close();
+  if (closeOverlays() || !state.user || !place || place.overlay || !canShow(place)) return;
+  if (isHere(place)) {
+    // Back from the step an overlay left behind changes nothing, so it goes on to the place before.
+    history.back();
     return;
   }
-  if (!state.user || !place || isHere(place) || !canShow(place)) return;
   state.view = place.view;
   state.error = "";
   if (place.caseId === state.selectedCaseId) {

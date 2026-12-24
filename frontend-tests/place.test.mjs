@@ -17,12 +17,9 @@ globalThis.history = {
   },
   pushState: (place) => entries.push(place),
   replaceState: (place) => entries.splice(-1, 1, place),
-  back: () => entries.pop(),
 };
 
-const { enterDialog, lastPlace, leaveDialog, recordPlace } = await import(
-  "../frontend/js/place.js"
-);
+const { enterOverlay, lastPlace, recordPlace } = await import("../frontend/js/place.js");
 const { clearSession, state } = await import("../frontend/js/state.js");
 
 beforeEach(() => {
@@ -62,27 +59,20 @@ test("a reload opens where the tab was; a new visit opens the case last looked a
   assert.deepEqual(lastPlace(), { view: "open", caseId: 3 }, "signing out keeps the case");
 });
 
-test("a dialog is one step that goes when the dialog does, however it was closed", () => {
+test("an overlay is one step, which the next overlay or the next place takes over", () => {
   state.selectedCaseId = 1;
   recordPlace();
   const place = { view: "open", caseId: 1 };
+  const step = { ...place, overlay: true };
 
-  enterDialog();
-  assert.equal(entries.length, 2);
-  entries.pop(); // Back: the browser leaves the step, and the dialog is then closed.
-  leaveDialog();
-  assert.deepEqual(entries, [place], "nothing more is left");
+  enterOverlay();
+  assert.deepEqual(entries, [place, step]);
 
-  enterDialog();
-  leaveDialog(); // Cancelled.
-  assert.deepEqual(entries, [place]);
-
-  enterDialog();
   recordPlace(); // Saved: the page is drawn again in the same place.
-  assert.deepEqual(entries, [place]);
+  enterOverlay(); // The next one opens on the step left behind.
+  assert.deepEqual(entries, [place, step]);
 
-  enterDialog();
   state.selectedCaseId = 2;
-  recordPlace(); // Saved, and the page moved on: a new case was made.
+  recordPlace(); // The page moved on.
   assert.deepEqual(entries, [place, { view: "open", caseId: 2 }]);
 });
