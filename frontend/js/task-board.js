@@ -6,6 +6,7 @@ import { escapeHtml } from "./html.js";
 import { confirmDelete } from "./modals.js";
 import { isDone } from "./progress.js";
 import { closeComments, state } from "./state.js";
+import { offerUndo } from "./undo.js";
 
 const soonestFirst = (a, b) =>
   deadlineOrder(a.deadline).localeCompare(deadlineOrder(b.deadline)) || a.task_id - b.task_id;
@@ -190,9 +191,15 @@ async function saved(onSaved) {
 const ACTIONS = {
   "toggle-board": (_taskId, element) => toggleBoard(element),
   comments: toggleComments,
+  // One press finishes a task, so one press takes it back.
   complete: (taskId, button, onSaved) =>
     submitOnce(button, async () => {
+      const { title } = state.tasks.find((t) => t.task_id === taskId);
       await api(`/tasks/${taskId}/complete`, { method: "POST" });
+      offerUndo(`已完成「${title}」`, async () => {
+        await api(`/tasks/${taskId}/complete`, { method: "DELETE" });
+        await saved(onSaved);
+      });
       await saved(onSaved);
     }),
   delete: (taskId, _button, onSaved) => {

@@ -139,6 +139,40 @@ def test_duplicate_complete_409(client: TestClient) -> None:
     assert second.status_code == 409
 
 
+def test_student_takes_a_completion_back(client: TestClient) -> None:
+    expert = login(client, "expert001")
+    parent = login(client, "parent001")
+    student = login(client, "student001")
+    case_id = primary_case_id(client, expert)
+    assign = client.post(
+        f"/cases/{case_id}/assignments",
+        headers=auth_header(expert),
+        json={"tasks": [{"title": "按錯的任務"}]},
+    )
+    task_id = assign.json()["tasks"][0]["task_id"]
+    complete = f"/tasks/{task_id}/complete"
+
+    def told_of_completion(token: str) -> bool:
+        notifications = client.get("/notifications", headers=auth_header(token)).json()
+        return any(
+            n["task_id"] == task_id and n["type"] == "task_completed" for n in notifications
+        )
+
+    assert client.delete(complete, headers=auth_header(student)).status_code == 409, "not done yet"
+
+    assert client.post(complete, headers=auth_header(student)).status_code == 200
+    assert told_of_completion(parent) and told_of_completion(expert)
+    assert client.delete(complete, headers=auth_header(parent)).status_code == 403
+
+    undone = client.delete(complete, headers=auth_header(student))
+    assert undone.status_code == 200, undone.text
+    assert undone.json()["is_done"] == 0
+    assert undone.json()["completed_at"] is None
+    assert not told_of_completion(parent) and not told_of_completion(expert)
+
+    assert client.post(complete, headers=auth_header(student)).status_code == 200, "and again"
+
+
 def test_parent_can_assign_contract(client: TestClient) -> None:
     parent_token = login(client, "parent001")
     case_id = client.get("/cases", headers=auth_header(parent_token)).json()[0]["case_id"]

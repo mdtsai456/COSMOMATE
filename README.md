@@ -58,6 +58,7 @@ API 文件：http://127.0.0.1:8000/docs
 - `app.js`：進入點，決定顯示開場、登入或儀表板
 - `js/state.js`、`js/api.js`、`js/data.js`：畫面狀態、API 呼叫、資料載入
 - `js/place.js`：把目前的檢視與 Case 記在瀏覽器歷史中，讓返回鍵回到上一個畫面，並記住上次看的 Case
+- `js/undo.js`：學生按下「完成」後，在畫面下方顯示幾秒可「復原」的提示
 - `js/dashboard.js`：儀表板外框，組合 `task-board`、`comments`、`calendar`、`mood-card`、`status`、`achievements`、`modals`
 - `js/report.js`、`js/dates.js`、`js/progress.js`：不碰畫面的計算
 - `styles.css`：全部樣式，顏色與間距等共用數值定義在檔案開頭的 `:root`
@@ -105,6 +106,7 @@ uv run tools/slice_font.py
 | PATCH | `/tasks/{id}` | **僅當初指派人**更新未完成任務 |
 | DELETE | `/tasks/{id}` | **僅當初指派人**刪除任務 |
 | POST | `/tasks/{id}/complete` | Student 標記完成；會通知 Expert 與 Parent |
+| DELETE | `/tasks/{id}/complete` | Student 復原完成；該次完成的通知一併收回 |
 | GET | `/notifications` | 目前使用者通知（可 `?unread_only=true`） |
 | GET | `/notifications/unread-count` | 未讀數量（紅點） |
 | POST | `/notifications/read` | 標記已讀（`{ "ids": [...] }` 或 `{}` 全部） |

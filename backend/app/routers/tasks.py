@@ -65,6 +65,29 @@ def complete_task(task_id: int, user: CurrentUser, conn: Database) -> dict[str, 
     return fetch_task(conn, user["user_id"], task_id)
 
 
+@router.delete("/{task_id}/complete", response_model=TaskOut)
+def undo_complete_task(task_id: int, user: CurrentUser, conn: Database) -> dict[str, Any]:
+    """Takes a completion back as if it had not happened, so what it told the others goes too."""
+    require_task(conn, task_id, user)
+    require_role(user, "Student", detail="只有本案學生可以復原任務")
+
+    reopened = conn.execute(
+        """
+        UPDATE tasks
+        SET completed_at = NULL, updated_at = CURRENT_TIMESTAMP
+        WHERE task_id = ? AND completed_at IS NOT NULL
+        """,
+        (task_id,),
+    )
+    if reopened.rowcount == 0:
+        raise HTTPException(status.HTTP_409_CONFLICT, "這個任務還沒有完成")
+    conn.execute(
+        "DELETE FROM notifications WHERE task_id = ? AND type = 'task_completed'", (task_id,)
+    )
+    conn.commit()
+    return fetch_task(conn, user["user_id"], task_id)
+
+
 def _fetch_comments(conn: sqlite3.Connection, task_id: int) -> dict[int, dict[str, Any]]:
     """The task's comments by id, oldest first, each reply also listed under its parent."""
     rows = conn.execute(
