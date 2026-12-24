@@ -57,6 +57,7 @@ API 文件：http://127.0.0.1:8000/docs
 - `index.html`：以 `modulepreload` 列出 `js/` 內每個模組，瀏覽器會一次平行下載；新增或移除模組時要同步這份清單（前端測試會檢查）
 - `app.js`：進入點，決定顯示開場、登入或儀表板
 - `js/state.js`、`js/api.js`、`js/data.js`：畫面狀態、API 呼叫、資料載入
+- `js/place.js`：把目前的檢視與 Case 記在瀏覽器歷史中，讓返回鍵回到上一個畫面，並記住上次看的 Case
 - `js/dashboard.js`：儀表板外框，組合 `task-board`、`comments`、`calendar`、`mood-card`、`status`、`achievements`、`modals`
 - `js/report.js`、`js/dates.js`、`js/progress.js`：不碰畫面的計算
 - `styles.css`：全部樣式，顏色與間距等共用數值定義在檔案開頭的 `:root`

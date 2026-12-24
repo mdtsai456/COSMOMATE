@@ -3,8 +3,9 @@
 import { api } from "./api.js";
 import { state } from "./state.js";
 
-export async function loadSession() {
-  [state.user] = await Promise.all([api("/me"), loadCases(), refreshUnread()]);
+/** `caseId` is the case to show, if the user turns out to have it. */
+export async function loadSession(caseId) {
+  [state.user] = await Promise.all([api("/me"), loadCases(caseId), refreshUnread()]);
 }
 
 /** The user's cases. `selected` is the one shown if it is among them, or else the newest. */

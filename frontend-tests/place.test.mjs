@@ -1,0 +1,60 @@
+/** Places in the browser's history, with a history and a storage that only remember. */
+
+import assert from "node:assert/strict";
+import { beforeEach, test } from "node:test";
+
+const stored = new Map();
+globalThis.localStorage = {
+  getItem: (key) => stored.get(key) ?? null,
+  setItem: (key, value) => stored.set(key, String(value)),
+  removeItem: (key) => stored.delete(key),
+};
+
+let entries;
+globalThis.history = {
+  get state() {
+    return entries.at(-1);
+  },
+  pushState: (place) => entries.push(place),
+  replaceState: (place) => entries.splice(-1, 1, place),
+};
+
+const { lastPlace, recordPlace } = await import("../frontend/js/place.js");
+const { clearSession, state } = await import("../frontend/js/state.js");
+
+beforeEach(() => {
+  stored.clear();
+  entries = [null];
+  clearSession();
+});
+
+test("the first place fills the entry the page opened in; each later one adds an entry", () => {
+  state.selectedCaseId = 1;
+  recordPlace();
+  assert.deepEqual(entries, [{ view: "open", caseId: 1 }]);
+
+  recordPlace();
+  assert.equal(entries.length, 1, "drawing the same place again adds nothing");
+
+  state.view = "history";
+  recordPlace();
+  state.selectedCaseId = 2;
+  recordPlace();
+  assert.deepEqual(entries.slice(1), [
+    { view: "history", caseId: 1 },
+    { view: "history", caseId: 2 },
+  ]);
+});
+
+test("a reload opens where the tab was; a new visit opens the case last looked at", () => {
+  assert.deepEqual(lastPlace(), { view: "open", caseId: null });
+
+  state.selectedCaseId = 3;
+  state.view = "status";
+  recordPlace();
+  assert.deepEqual(lastPlace(), { view: "status", caseId: 3 });
+
+  entries = [null];
+  clearSession();
+  assert.deepEqual(lastPlace(), { view: "open", caseId: 3 }, "signing out keeps the case");
+});

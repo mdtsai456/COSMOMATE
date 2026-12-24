@@ -1,11 +1,12 @@
 /** Entry point: decides which page is shown, and keeps the dashboard up to date. */
 
 import { setError } from "./js/api.js";
-import { isBusy, paintUnreadBadge, renderApp } from "./js/dashboard.js";
+import { canShow, isBusy, paintUnreadBadge, renderApp } from "./js/dashboard.js";
 import { loadSession, loadTasks, refreshUnread } from "./js/data.js";
 import { renderIntro } from "./js/intro.js";
 import { renderLogin } from "./js/login.js";
 import { showPage } from "./js/page.js";
+import { lastPlace } from "./js/place.js";
 import { clearSession, state } from "./js/state.js";
 
 const POLL_MS = 8000;
@@ -13,8 +14,11 @@ let pollTimer;
 /** Something arrived while the user was filling in a form; show it once they are done. */
 let renderDue = false;
 
+/** Opens where the user last was, as far as the person signed in now can be there. */
 async function openDashboard() {
-  await loadSession();
+  const last = lastPlace();
+  await loadSession(last.caseId);
+  if (canShow(last)) state.view = last.view;
   renderApp();
   clearInterval(pollTimer);
   pollTimer = setInterval(poll, POLL_MS);

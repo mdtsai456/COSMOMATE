@@ -7,6 +7,7 @@ import { escapeHtml } from "./html.js";
 import { openAssign, openClearHistory, openNewCase } from "./modals.js";
 import { bindMoodCard, moodCard } from "./mood-card.js";
 import { showPage } from "./page.js";
+import { recordPlace } from "./place.js";
 import { completion, studentLevel, TASKS_PER_LEVEL, tasksToNextLevel } from "./progress.js";
 import { caseTitle, resetTaskList, selectedCase, state } from "./state.js";
 import { statusSection } from "./status.js";
@@ -59,6 +60,7 @@ const icon = (paths) =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
 
 export function renderApp() {
+  recordPlace();
   const stats = completion(state.tasks);
   const hasCase = Boolean(selectedCase());
   showPage("app", `
@@ -355,6 +357,27 @@ document.addEventListener("pointerdown", (e) => {
 });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") showNotifications(false);
+});
+
+/** Whether a place the browser remembers is one this user can be at. */
+export function canShow({ view, caseId }) {
+  return (
+    Boolean(VIEWS_BY_ROLE[state.user.role]?.includes(view)) &&
+    state.cases.some((c) => c.case_id === caseId)
+  );
+}
+
+/** Back and Forward return to a place the user was at before. */
+window.addEventListener("popstate", ({ state: place }) => {
+  if (!state.user || !place || !canShow(place)) return;
+  state.view = place.view;
+  state.error = "";
+  if (place.caseId === state.selectedCaseId) {
+    resetTaskList();
+    renderApp();
+  } else {
+    showCase(place.caseId);
+  }
 });
 
 /** Shows another case. A failure leaves the page as it was, with the reason on it. */
