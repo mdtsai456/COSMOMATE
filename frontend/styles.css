@@ -2054,6 +2054,13 @@ body.login-active {
   .dash-body {
     gap: 1.4rem;
     padding: 0.6rem 1rem 2rem;
+    /* Where it is supported, the keyboard and screen readers follow the order drawn below. */
+    reading-flow: grid-order;
+  }
+
+  /* A student opens the phone to do the tasks, so they come before the figures. */
+  [data-role="Student"] .dash-stats {
+    order: 1;
   }
 
   .notif-panel {

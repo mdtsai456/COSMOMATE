@@ -64,7 +64,8 @@ export function renderApp() {
   const stats = completion(state.tasks);
   const hasCase = Boolean(selectedCase());
   showPage("app", `
-    <div class="dash${hasCase ? "" : " dash--solo"}${state.appEntered ? "" : " fade-in"}">
+    <div class="dash${hasCase ? "" : " dash--solo"}${state.appEntered ? "" : " fade-in"}"
+      data-role="${state.user.role}">
       ${hasCase ? sidebar(stats) : ""}
       <div class="dash-main">
         ${topBar()}
