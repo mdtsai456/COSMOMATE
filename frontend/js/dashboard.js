@@ -1,7 +1,7 @@
 import { achievementsSection, levelImage } from "./achievements.js";
 import { api, endSession, setError, submitOnce } from "./api.js";
 import { calendarCard, moveMonth } from "./calendar.js";
-import { loadTasks, refreshUnread } from "./data.js";
+import { loadCases, loadTasks, refreshUnread } from "./data.js";
 import { formatTime } from "./dates.js";
 import { escapeHtml } from "./html.js";
 import { openAssign, openClearHistory, openNewCase } from "./modals.js";
@@ -70,7 +70,7 @@ export function renderApp() {
       </div>
     </div>
     <p class="toast" role="alert" data-error>${escapeHtml(state.error)}</p>
-    <div class="notif-panel" id="notif-panel" popover>
+    <div class="notif-panel" id="notif-panel" tabindex="-1" hidden>
       <div class="notif-head">
         <h2>通知</h2>
         <button type="button" class="btn btn--quiet btn--small" id="mark-all-read" hidden>全部已讀</button>
@@ -90,9 +90,8 @@ export function renderApp() {
 
 /** Whether the user is in the middle of something that rendering the page again would discard. */
 export function isBusy() {
-  return (
-    Boolean(document.querySelector("form, dialog[open], textarea:focus")) ||
-    Boolean(document.getElementById("notif-panel")?.matches(":popover-open"))
+  return Boolean(
+    document.querySelector("form, dialog[open], textarea:focus, #notif-panel:not([hidden])")
   );
 }
 
@@ -152,8 +151,8 @@ function topBar() {
       <div class="dash-user">
         <span class="dash-user-name">${escapeHtml(state.user.display_name)}</span>
         <span class="role-pill">${state.user.role}</span>
-        <button type="button" class="icon-btn" id="notif-btn" popovertarget="notif-panel"
-          aria-label="${unreadCount ? `通知，${unreadCount} 則未讀` : "通知"}">
+        <button type="button" class="icon-btn" id="notif-btn" aria-expanded="false"
+          aria-controls="notif-panel" aria-label="${unreadCount ? `通知，${unreadCount} 則未讀` : "通知"}">
           ${icon(`<path d="M6 9a6 6 0 1 1 12 0c0 7 3 7 3 9H3c0-2 3-2 3-9"/><path d="M10 20a2 2 0 0 0 4 0"/>`)}
           ${unreadBadge()}
         </button>
@@ -298,7 +297,9 @@ function bindShell() {
 
   on("logout-btn", "click", () => endSession());
   on("case-select", "change", (e) => showCase(Number(e.target.value)));
-  document.querySelector("[data-new-case]")?.addEventListener("click", () => openNewCase(renderApp));
+  document.querySelectorAll("[data-new-case]").forEach((button) => {
+    button.addEventListener("click", () => openNewCase(renderApp));
+  });
   on("assign-btn", "click", () => openAssign(ASSIGN_LABELS[state.user.role], renderApp));
   on("clear-history-btn", "click", () => openClearHistory(renderApp));
   on("cal-prev", "click", rerender(() => moveMonth(-1)));
@@ -309,8 +310,9 @@ function bindShell() {
   });
 
   const panel = document.getElementById("notif-panel");
-  panel.addEventListener("toggle", (e) => {
-    if (e.newState === "open") fillNotifications(panel);
+  on("notif-btn", "click", () => {
+    showNotifications(panel.hidden);
+    if (!panel.hidden) fillNotifications(panel);
   });
   panel.addEventListener("click", (e) => {
     const item = e.target.closest("[data-notif-id]");
@@ -335,15 +337,37 @@ function bindShell() {
   });
 }
 
+/** Opens or closes the notification panel. The keyboard goes in with it, and back to the bell. */
+function showNotifications(open) {
+  const panel = document.getElementById("notif-panel");
+  const bell = document.getElementById("notif-btn");
+  if (!panel || panel.hidden === !open) return;
+  const wasInside = panel.contains(document.activeElement);
+  panel.hidden = !open;
+  bell.setAttribute("aria-expanded", open);
+  if (open) panel.focus();
+  else if (wasInside) bell.focus();
+}
+
+/** Pressing anywhere outside the panel closes it, and so does Escape. */
+document.addEventListener("pointerdown", (e) => {
+  if (!e.target.closest("#notif-panel, #notif-btn")) showNotifications(false);
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") showNotifications(false);
+});
+
 /** Shows another case. A failure leaves the page as it was, with the reason on it. */
 async function showCase(caseId, markRead) {
   const before = state.selectedCaseId;
+  // A case created since the page was loaded is not among the cases yet.
+  const known = state.cases.some((c) => c.case_id === caseId);
   setError("");
   try {
     await markRead?.();
     state.selectedCaseId = caseId;
     resetTaskList();
-    await Promise.all([loadTasks(), refreshUnread()]);
+    await Promise.all([known ? loadTasks() : loadCases(caseId), refreshUnread()]);
   } catch (err) {
     state.selectedCaseId = before;
     state.error = err.message;

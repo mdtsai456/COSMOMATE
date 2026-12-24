@@ -15,13 +15,18 @@ function openDialog(html, kind = "") {
   const slot = document.getElementById("modal-root");
   slot.innerHTML = `<dialog class="modal ${kind}" aria-labelledby="modal-title">${html}</dialog>`;
   const dialog = slot.firstElementChild;
+  const closed = () => {
+    dialog.remove();
+    setError("");
+  };
+  // Browsers from before 2022 know no <dialog>. There it is only shown and taken away.
+  dialog.showModal ??= () => dialog.setAttribute("open", "");
+  dialog.close ??= closed;
+
   dialog.addEventListener("click", (e) => {
     if (e.target.closest("[data-cancel]")) dialog.close();
   });
-  dialog.addEventListener("close", () => {
-    dialog.remove();
-    setError("");
-  });
+  dialog.addEventListener("close", closed);
   dialog.showModal();
   return dialog;
 }
@@ -98,8 +103,7 @@ export async function openNewCase(onSaved) {
           case_name: case_name.value.trim() || null,
         },
       });
-      state.selectedCaseId = created.case_id;
-      await loadCases();
+      await loadCases(created.case_id);
       onSaved();
     });
   });

@@ -13,6 +13,7 @@ import {
 
 test("a deadline is read from the ways people write dates", () => {
   assert.equal(deadlineKey("2026-08-20 18:00:00"), "2026-08-20");
+  assert.equal(deadlineKey("2026-02-30"), null);
   assert.equal(deadlineKey("2026/8/5"), "2026-08-05");
   assert.equal(deadlineKey("2026.8.5 前"), "2026-08-05");
 });
@@ -38,16 +39,25 @@ test("server times are read as UTC", () => {
 });
 
 test("a deadline reads as a person would say it", () => {
-  const today = "2026-12-24";
-  assert.deepEqual(dueLabel("2026-12-24 18:00:00", today), { text: "今天 18:00", state: "today" });
-  assert.deepEqual(dueLabel("2026-12-25T09:30", today), { text: "明天 09:30", state: "" });
-  assert.deepEqual(dueLabel("2026-12-23", today), { text: "昨天", state: "overdue" });
-  assert.deepEqual(dueLabel("2026/12/5 8:05", today), { text: "12/5（六）08:05", state: "overdue" });
-  assert.deepEqual(dueLabel("2027-01-02 18:00", today), { text: "2027/1/2（六）18:00", state: "" });
+  const noon = new Date(2026, 11, 24, 12, 0);
+  assert.deepEqual(dueLabel("2026-12-24 18:00:00", noon), { text: "今天 18:00", state: "today" });
+  assert.deepEqual(dueLabel("2026-12-25T09:30", noon), { text: "明天 09:30", state: "" });
+  assert.deepEqual(dueLabel("2026-12-23", noon), { text: "昨天", state: "overdue" });
+  assert.deepEqual(dueLabel("2026/12/5 8:05", noon), { text: "12/5（六）08:05", state: "overdue" });
+  assert.deepEqual(dueLabel("2027-01-02 18:00", noon), { text: "2027/1/2（六）18:00", state: "" });
+});
+
+test("a deadline is overdue from the minute after its time, and a day without a time lasts all day", () => {
+  const noon = new Date(2026, 11, 24, 12, 0);
+  assert.equal(dueLabel("2026-12-24 09:00", noon).state, "overdue");
+  assert.equal(dueLabel("2026-12-24 12:00", noon).state, "today");
+  assert.equal(dueLabel("2026-12-24", new Date(2026, 11, 24, 23, 59)).state, "today");
 });
 
 test("a deadline no day can be read from is shown as written", () => {
-  assert.deepEqual(dueLabel("下週三", "2026-12-24"), { text: "下週三", state: "" });
+  const now = new Date(2026, 11, 24, 12, 0);
+  assert.deepEqual(dueLabel("下週三", now), { text: "下週三", state: "" });
+  assert.deepEqual(dueLabel("2026/11/31 18:00", now), { text: "2026/11/31 18:00", state: "" });
 });
 
 test("tasks are ordered by day and time, and those without a day come last", () => {
@@ -60,4 +70,7 @@ test("a deadline fills a date-and-time field, at 18:00 when it has no time", () 
   assert.equal(deadlineInputValue("2026-12-24 09:05:00"), "2026-12-24T09:05");
   assert.equal(deadlineInputValue("2026/8/5"), "2026-08-05T18:00");
   assert.equal(deadlineInputValue("下週三"), "");
+  // A field given a day that does not exist would read as emptied, and saving would erase the deadline.
+  assert.equal(deadlineInputValue("2026/11/31 18:00"), "");
+  assert.equal(deadlineInputValue("2026-12-24 24:00"), "2026-12-24T18:00");
 });

@@ -1,7 +1,7 @@
 import { api, setError, submitOnce } from "./api.js";
 import { commentPanel } from "./comments.js";
 import { loadTasks, refreshUnread } from "./data.js";
-import { deadlineInputValue, deadlineOrder, dueLabel, todayKey } from "./dates.js";
+import { deadlineInputValue, deadlineOrder, dueLabel } from "./dates.js";
 import { escapeHtml } from "./html.js";
 import { confirmDelete } from "./modals.js";
 import { isDone } from "./progress.js";
@@ -36,7 +36,7 @@ const avatar = (taskId) => `/img/task${((taskId * 17 + 31) % AVATAR_COUNT) + 1}.
 
 function dueTag(t) {
   if (!t.deadline) return "";
-  const { text, state: due } = dueLabel(t.deadline, todayKey());
+  const { text, state: due } = dueLabel(t.deadline);
   const urgency = isDone(t) ? "" : due;
   const tone = urgency ? ` is-${urgency}` : "";
   return `<span class="task-due${tone}">${urgency === "overdue" ? "已逾期" : "截止"} ${escapeHtml(text)}</span>`;

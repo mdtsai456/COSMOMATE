@@ -7,11 +7,11 @@ export async function loadSession() {
   [state.user] = await Promise.all([api("/me"), loadCases(), refreshUnread()]);
 }
 
-export async function loadCases() {
+/** The user's cases. `selected` is the one shown if it is among them, or else the newest. */
+export async function loadCases(selected = state.selectedCaseId) {
   state.cases = await api("/cases");
-  if (!state.cases.some((c) => c.case_id === state.selectedCaseId)) {
-    state.selectedCaseId = state.cases[0]?.case_id ?? null;
-  }
+  const found = state.cases.some((c) => c.case_id === selected);
+  state.selectedCaseId = found ? selected : (state.cases[0]?.case_id ?? null);
   await loadTasks();
 }
 

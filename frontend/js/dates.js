@@ -30,11 +30,16 @@ export function shortDay(key) {
   return `${m}/${d}`;
 }
 
-/** Deadlines are free text. Reads the day, and the time when there is one; null without a day. */
+/**
+ * Deadlines are free text. Reads the day, and the time when there is one; null without a day.
+ * A day or a time that does not exist, like 2/30 or 24:00, is not read.
+ */
 export function parseDeadline(deadline) {
   const m = deadline?.match(/(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[ T]+(\d{1,2}):(\d{2}))?/);
   if (!m) return null;
-  return { day: `${m[1]}-${pad(m[2])}-${pad(m[3])}`, time: m[4] ? `${pad(m[4])}:${m[5]}` : null };
+  const day = `${m[1]}-${pad(m[2])}-${pad(m[3])}`;
+  if (dateKey(fromKey(day)) !== day) return null;
+  return { day, time: m[4] < 24 && m[5] < 60 ? `${pad(m[4])}:${m[5]}` : null };
 }
 
 export function deadlineKey(deadline) {
@@ -51,22 +56,25 @@ const NEARBY = { "-1": "昨天", 0: "今天", 1: "明天" };
 
 /**
  * How a deadline reads next to a task: "今天 18:00", "12/26（六）18:00".
- * `state` is "overdue" before today, "today" on the day, and "" otherwise.
+ * `state` is "overdue" once it has passed, "today" for the rest of its day, and "" otherwise.
+ * A deadline without a time lasts the whole day.
  * Text no day can be read from is shown as it was written.
  */
-export function dueLabel(deadline, today = todayKey()) {
+export function dueLabel(deadline, now = new Date()) {
   const due = parseDeadline(deadline);
   if (!due) return { text: deadline ?? "", state: "" };
 
   const date = fromKey(due.day);
-  const daysAway = Math.round((date - fromKey(today)) / 86_400_000);
-  const year = date.getFullYear() === fromKey(today).getFullYear() ? "" : `${date.getFullYear()}/`;
+  const daysAway = Math.round((date - fromKey(dateKey(now))) / 86_400_000);
+  const year = date.getFullYear() === now.getFullYear() ? "" : `${date.getFullYear()}/`;
   const day = NEARBY[daysAway]
     ? `${NEARBY[daysAway]} `
     : `${year}${shortDay(due.day)}（${WEEKDAYS[date.getDay()]}）`;
+  const clock = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  const passed = daysAway < 0 || (daysAway === 0 && due.time !== null && due.time < clock);
   return {
     text: `${day}${due.time ?? ""}`.trim(),
-    state: daysAway < 0 ? "overdue" : daysAway === 0 ? "today" : "",
+    state: passed ? "overdue" : daysAway === 0 ? "today" : "",
   };
 }
 
