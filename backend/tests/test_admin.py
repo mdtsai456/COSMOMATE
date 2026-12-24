@@ -66,3 +66,10 @@ def test_non_admin_forbidden_on_admin_endpoints(client: TestClient) -> None:
     for path in ("/admin/users", "/admin/cases"):
         resp = client.get(path, headers=auth_header(token))
         assert resp.status_code == 403, (path, resp.text)
+
+
+def test_admin_belongs_to_no_case(client: TestClient) -> None:
+    token = login(client, "admin001")
+    resp = client.get("/cases", headers=auth_header(token))
+    assert resp.status_code == 200
+    assert resp.json() == []

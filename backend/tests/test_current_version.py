@@ -20,20 +20,25 @@ def test_every_file_the_page_uses_is_served(client: TestClient) -> None:
         r"""(?:src|href)="(/[^"$]*)"|from "(\./[^"]+)"|url\("?([^")]+)"?\)"""
     )
     images = [
-        *(f"/img/mood-{mood}.png" for mood in ("happy", "calm", "okay", "sad", "angry")),
-        *(f"/img/task{number}.jpg" for number in range(1, 10)),
+        *(f"/img/mood-{mood}.webp" for mood in ("happy", "calm", "okay", "sad", "angry")),
+        *(f"/img/task{number}.webp" for number in range(1, 10)),
         *(f"/img/level{level}.webp" for level in range(1, 31)),
     ]
     seen: dict[str, str] = {}
     waiting = ["/", *images]
     while waiting:
         path = waiting.pop()
-        if path in seen or path.startswith("data:"):
+        # /docs is a link to another page, not a file this one is made of.
+        if path in seen or path.startswith("data:") or path == "/docs":
             continue
         resp = client.get(path)
         assert resp.status_code == 200, path
-        # Without this a browser could pair a new page with an old script.
-        assert resp.headers["cache-control"] == "no-cache", path
+        if path.endswith(".woff2"):
+            # A font slice is named after its content, so it never changes.
+            assert "immutable" in resp.headers["cache-control"], path
+        else:
+            # Without this a browser could pair a new page with an old script.
+            assert resp.headers["cache-control"] == "no-cache", path
         seen[path] = resp.headers["content-type"]
         if seen[path].startswith("text/"):
             waiting += [
@@ -43,7 +48,19 @@ def test_every_file_the_page_uses_is_served(client: TestClient) -> None:
     assert seen["/app.js"].startswith("text/javascript")
     assert seen["/js/report.js"].startswith("text/javascript")
     assert seen["/img/level1.webp"] == "image/webp"
-    assert seen["/fonts/SweiGothicCJKtc-Regular.woff2"] == "font/woff2"
+    fonts = [kind for path, kind in seen.items() if path.startswith("/fonts/swei-gothic-")]
+    assert len(fonts) > 100 and set(fonts) == {"font/woff2"}
+
+
+def test_the_page_loads_nothing_from_other_sites(client: TestClient) -> None:
+    resp = client.get("/")
+    assert "default-src 'self'" in resp.headers["content-security-policy"]
+    assert "//" not in re.sub(r"<!DOCTYPE[^>]*>", "", resp.text)
+
+
+def test_scripts_are_sent_compressed(client: TestClient) -> None:
+    resp = client.get("/styles.css", headers={"Accept-Encoding": "gzip"})
+    assert resp.headers["content-encoding"] == "gzip"
 
 
 def test_unchanged_files_are_not_sent_again(client: TestClient) -> None:

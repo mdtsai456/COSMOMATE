@@ -5,6 +5,7 @@ from datetime import date, timedelta
 
 from fastapi import APIRouter, HTTPException, status
 
+from app import taiwan
 from app.access import require_case, require_role
 from app.auth import CurrentUser
 from app.db import Database
@@ -22,7 +23,7 @@ router = APIRouter(prefix="/cases", tags=["assignments"])
 
 def parse_start_date(deadline: str | None) -> date:
     found = re.match(r"\s*(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})", deadline or "")
-    return date(*map(int, found.groups())) if found else date.today()
+    return date(*map(int, found.groups())) if found else taiwan.today()
 
 
 def expand_recurring_dates(start: date, times_per_week: int, weeks: int) -> list[date]:
@@ -40,7 +41,7 @@ def expand_recurring_task(template: TaskItemIn, plan: RecurringPlanIn) -> list[T
         dates = expand_recurring_dates(start, plan.times_per_week, plan.weeks)
     except (ValueError, OverflowError) as exc:
         raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, "Start date is not a valid date"
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "開始日期不是有效的日期"
         ) from exc
 
     tasks = []
@@ -61,10 +62,10 @@ def create_assignment(
     case_id: int, body: AssignmentCreateRequest, user: CurrentUser, conn: Database
 ) -> dict[str, object]:
     case = require_case(conn, case_id, user)
-    require_role(user, "Parent", "Expert", detail="Only Parent or Expert can assign tasks")
+    require_role(user, "Parent", "Expert", detail="只有家長與專家可以指派任務")
     if case["status"] == "closed":
         raise HTTPException(
-            status.HTTP_400_BAD_REQUEST, "Cannot assign tasks to a closed case"
+            status.HTTP_400_BAD_REQUEST, "這個 Case 已結案，無法再指派任務"
         )
 
     is_periodic = body.recurring is not None

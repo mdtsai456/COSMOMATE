@@ -18,14 +18,14 @@ def _parse_entry_date(value: str) -> date:
         parsed = date.fromisoformat(value)
     except ValueError as exc:
         raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, "entry_date must be YYYY-MM-DD"
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "日期格式必須是 YYYY-MM-DD"
         ) from exc
     today = date.today()
     # The student's local date can be a day ahead of the server's.
     if parsed > today + timedelta(days=1):
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Cannot write a future journal")
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "不能寫未來的心情札記")
     if parsed < today - timedelta(days=366):
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Date is too old")
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "這一天太久以前，無法再記錄")
     return parsed
 
 
@@ -45,7 +45,7 @@ def upsert_mood(
 ) -> dict[str, Any]:
     entry_date = _parse_entry_date(body.entry_date)
     require_case(conn, case_id, user)
-    require_role(user, "Student", detail="Only the case Student can write a mood journal")
+    require_role(user, "Student", detail="只有本案學生可以寫心情札記")
     saved = conn.execute(
         """
         INSERT INTO mood_journals (case_id, student_id, entry_date, mood, note)

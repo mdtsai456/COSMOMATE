@@ -9,4 +9,4 @@ export const MOODS = [
 
 export const moodLabel = (id) => MOODS.find((m) => m.id === id).label;
 
-export const moodImage = (id) => `/img/mood-${id}.png`;
+export const moodImage = (id) => `/img/mood-${id}.webp`;

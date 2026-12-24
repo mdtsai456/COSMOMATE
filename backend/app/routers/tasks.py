@@ -21,11 +21,11 @@ def update_task(
 ) -> dict[str, Any]:
     updates = body.model_dump(exclude_unset=True)
     if not updates:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "No fields to update")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "沒有要更新的內容")
 
     task = require_assigned_task(conn, task_id, user)
     if task["completed_at"] is not None:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Cannot update a completed task")
+        raise HTTPException(status.HTTP_409_CONFLICT, "已完成的任務無法再修改")
 
     # The column names are the fields of TaskUpdateRequest.
     columns = ", ".join(f"{name} = :{name}" for name in updates)
@@ -47,7 +47,7 @@ def delete_task(task_id: int, user: CurrentUser, conn: Database) -> None:
 @router.post("/{task_id}/complete", response_model=TaskOut)
 def complete_task(task_id: int, user: CurrentUser, conn: Database) -> dict[str, Any]:
     task = require_task(conn, task_id, user)
-    require_role(user, "Student", detail="Only the case Student can complete this task")
+    require_role(user, "Student", detail="只有本案學生可以完成任務")
 
     # The UPDATE itself decides who completed the task, so simultaneous requests notify once.
     completed = conn.execute(
@@ -59,7 +59,7 @@ def complete_task(task_id: int, user: CurrentUser, conn: Database) -> dict[str, 
         (task_id,),
     )
     if completed.rowcount == 0:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Task already completed")
+        raise HTTPException(status.HTTP_409_CONFLICT, "這個任務已經完成了")
     notify_case(conn, "task_completed", task, [task_id], user["user_id"])
     conn.commit()
     return fetch_task(conn, user["user_id"], task_id)
@@ -115,17 +115,17 @@ def create_comment(
 ) -> dict[str, Any]:
     content = body.content.strip()
     if not content:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "content cannot be empty")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "留言不能是空白")
 
     require_task(conn, task_id, user)
-    require_role(user, "Expert", "Parent", detail="Only Expert and Parent can comment")
+    require_role(user, "Expert", "Parent", detail="只有專家與家長可以留言")
     if body.parent_comment_id is not None:
         parent = _fetch_comments(conn, task_id).get(body.parent_comment_id)
         if parent is None:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Reply target not found")
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "找不到要回覆的留言")
         if parent["parent_comment_id"] is not None:
             raise HTTPException(
-                status.HTTP_400_BAD_REQUEST, "Can only reply to a top-level comment"
+                status.HTTP_400_BAD_REQUEST, "只能回覆主留言"
             )
 
     created = conn.execute(

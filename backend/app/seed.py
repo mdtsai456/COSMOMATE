@@ -5,6 +5,7 @@ from __future__ import annotations
 import sqlite3
 from datetime import date, timedelta
 
+from app import taiwan
 from app.auth import hash_password
 from app.routers.assignments import expand_recurring_dates
 
@@ -107,7 +108,7 @@ def _seed_timeline(
     conn: sqlite3.Connection, case_id: int, student_id: int, parent_id: int, expert_id: int
 ) -> None:
     """Fill the first demo case with 30 days of moods, tasks and comments."""
-    today = date.today()
+    today = taiwan.today()
     start = today - timedelta(days=len(S001_MOOD_DAYS) - 1)
 
     for offset, entry in enumerate(S001_MOOD_DAYS):
@@ -169,7 +170,7 @@ def _seed_timeline(
                     content,
                     stamp(day, "18:00:00"),
                     0,
-                    stamp(day, "19:40:00") if done else None,
+                    stamp(day, "09:40:00") if done else None,  # UTC, 17:40 in Taiwan
                     stamp(day, "09:00:00"),
                 )
             )
@@ -185,7 +186,7 @@ def _seed_timeline(
                 f"每次 10分鐘（第 {index}/{total_breath} 次）",
                 stamp(day, "18:00:00"),
                 1,
-                stamp(day, "18:25:00") if done else None,
+                stamp(day, "09:25:00") if done else None,  # UTC, 17:25 in Taiwan
                 stamp(day, "08:30:00"),
             )
         )
@@ -197,7 +198,7 @@ def _seed_timeline(
             "連續一週把起床、吃飯、睡覺時間寫下來。",
             stamp(start, "18:00:00"),
             0,
-            stamp(start, "19:15:00"),
+            stamp(start, "09:15:00"),  # UTC, 17:15 in Taiwan
             stamp(start, "08:00:00"),
         ),
     )

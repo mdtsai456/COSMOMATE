@@ -4,14 +4,11 @@ import { api } from "./api.js";
 import { state } from "./state.js";
 
 export async function loadSession() {
-  state.user = await api("/me");
-  await loadCases();
-  await refreshUnread();
+  [state.user] = await Promise.all([api("/me"), loadCases(), refreshUnread()]);
 }
 
 export async function loadCases() {
-  // An Admin belongs to no case.
-  state.cases = state.user.role === "Admin" ? [] : await api("/cases");
+  state.cases = await api("/cases");
   if (!state.cases.some((c) => c.case_id === state.selectedCaseId)) {
     state.selectedCaseId = state.cases[0]?.case_id ?? null;
   }
@@ -35,13 +32,9 @@ export async function refreshUnread() {
     const { count } = await api("/notifications/unread-count");
     const grew = count > state.unreadCount;
     state.unreadCount = count;
-    if (grew) await loadTasks();
+    if (grew && state.user) await loadTasks();
     return grew;
   } catch {
     return false; // Keep the last known count until the next poll.
   }
-}
-
-export async function loadNotifications() {
-  state.notifications = await api("/notifications");
 }

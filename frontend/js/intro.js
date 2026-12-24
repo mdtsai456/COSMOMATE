@@ -8,9 +8,9 @@ export function renderIntro(onLoginClick) {
       <div class="stars stars-far" aria-hidden="true"></div>
       <div class="stars stars-near" aria-hidden="true"></div>
       <div class="hero">
-        <img class="planet" src="/landing/assets/planet.png" alt="" />
-        <div class="brand">
-          <img class="logo" src="/landing/assets/logo.png" alt="COSMOMATE" />
+        <img class="planet" src="/img/intro-planet.webp" alt="" width="1120" height="1120" />
+        <div class="hero-brand">
+          <h1><img class="hero-logo" src="/img/intro-logo.webp" alt="COSMOMATE" width="870" height="144" /></h1>
           <p class="tagline">共育星球</p>
           <button type="button" class="login-btn" id="intro-login">登入</button>
         </div>
@@ -59,14 +59,12 @@ function random(seed) {
 }
 
 function placeStars(layer, count, minSize, maxSize, className, next) {
-  for (let i = 0; i < count; i += 1) {
+  const stars = Array.from({ length: count }, () => {
     const size = minSize + next() * (maxSize - minSize);
     const star = document.createElement("span");
-    star.className = "star " + className;
-    star.style.width = size + "px";
-    star.style.height = size + "px";
-    star.style.left = next() * 100 + "%";
-    star.style.top = next() * 100 + "%";
-    layer.appendChild(star);
-  }
+    star.className = `star ${className}`;
+    star.style.cssText = `width:${size}px;height:${size}px;left:${next() * 100}%;top:${next() * 100}%`;
+    return star;
+  });
+  layer.append(...stars);
 }
