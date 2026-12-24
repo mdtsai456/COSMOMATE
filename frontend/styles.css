@@ -299,6 +299,57 @@ a {
   display: none;
 }
 
+/* What was just done, and a way to take it back. */
+.notice {
+  position: fixed;
+  inset: auto 1rem calc(1.25rem + env(safe-area-inset-bottom));
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  width: fit-content;
+  max-width: 30rem;
+  margin-inline: auto;
+  padding: 0.3rem 0.4rem 0.3rem 1.2rem;
+  border-radius: 999px;
+  background: var(--navy-deep);
+  box-shadow: var(--shadow-pop);
+  color: #fff;
+  animation: notice-in 260ms var(--ease-out);
+}
+
+.notice:empty {
+  display: none;
+}
+
+.notice span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notice button {
+  flex: none;
+  min-height: 40px;
+  padding: 0 1rem;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--amber);
+  font-weight: 700;
+}
+
+.notice button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+@keyframes notice-in {
+  from {
+    opacity: 0;
+    translate: 0 0.75rem;
+  }
+}
+
 .card {
   min-width: 0;
   padding: 1.2rem 1.3rem;
@@ -2020,6 +2071,11 @@ body.login-active {
   .dash-main {
     padding-bottom: calc(76px + env(safe-area-inset-bottom));
     padding-left: var(--notch-left);
+  }
+
+  /* Clear of the navigation along the bottom edge. */
+  .notice {
+    bottom: calc(76px + 0.75rem + env(safe-area-inset-bottom));
   }
 
   .dash-top {
