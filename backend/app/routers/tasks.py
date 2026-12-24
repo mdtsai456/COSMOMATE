@@ -113,10 +113,6 @@ def list_comments(task_id: int, user: CurrentUser, conn: Database) -> list[dict[
 def create_comment(
     task_id: int, body: CommentCreateRequest, user: CurrentUser, conn: Database
 ) -> dict[str, Any]:
-    content = body.content.strip()
-    if not content:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "留言不能是空白")
-
     require_task(conn, task_id, user)
     require_role(user, "Expert", "Parent", detail="只有專家與家長可以留言")
     if body.parent_comment_id is not None:
@@ -133,7 +129,7 @@ def create_comment(
         INSERT INTO task_comments (task_id, parent_comment_id, author_id, content)
         VALUES (?, ?, ?, ?)
         """,
-        (task_id, body.parent_comment_id, user["user_id"], content),
+        (task_id, body.parent_comment_id, user["user_id"], body.content),
     )
     _mark_comments_read(conn, task_id, user["user_id"])
     conn.commit()

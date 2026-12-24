@@ -137,3 +137,16 @@ def test_outsider_cannot_see_comments(client: TestClient) -> None:
         headers=auth_header(other),
     )
     assert hidden.status_code == 404
+
+
+def test_comment_is_trimmed_and_a_blank_one_refused(client: TestClient) -> None:
+    expert = login(client, "expert001")
+    task_id = _create_task(client, expert, primary_case_id(client, expert))
+
+    def comment(content: str):
+        return client.post(
+            f"/tasks/{task_id}/comments", headers=auth_header(expert), json={"content": content}
+        )
+
+    assert comment(" \n ").status_code == 422
+    assert comment("  做得好  ").json()["content"] == "做得好"

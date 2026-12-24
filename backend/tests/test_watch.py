@@ -102,6 +102,7 @@ def test_watch_accepts_the_deadline_formats_the_app_accepts(watch):
         f"{day.year}.{day.month}.{day.day} 14:00:00": utc(14, 0),
         day.isoformat(): utc(18, 0),
         f"{day.isoformat()}T07:15Z": utc(7, 15, timezone.utc),
+        f"交作業 {day.isoformat()} 08:00": utc(8, 0),
         "下週五": None,
         f"{day.isoformat()} 25:00": None,
     }

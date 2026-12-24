@@ -52,7 +52,7 @@ function moodForm() {
 
 /** What the parent and the expert read of today. */
 function moodToday(saved) {
-  if (!saved) return `<p class="note">今天還沒有心情紀錄</p>`;
+  if (!saved) return `<p class="empty">今天還沒有心情紀錄</p>`;
   return `<p class="mood-saved"><strong>${moodLabel(saved.mood)}</strong>${
     saved.note ? `　${escapeHtml(saved.note)}` : ""
   }</p>`;

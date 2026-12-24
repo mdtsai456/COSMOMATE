@@ -42,7 +42,7 @@ def verify_watch_key(key: str | None, client: str) -> None:
 
 
 def due_time(deadline: str | None) -> datetime | None:
-    found = DEADLINE.match(deadline.strip()) if deadline else None
+    found = DEADLINE.search(deadline or "")
     if not found:
         return None
     year, month, day, hour, minute, second, zone = found.groups()

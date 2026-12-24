@@ -15,15 +15,16 @@ export async function loadCases(selected = state.selectedCaseId) {
   await loadTasks();
 }
 
-/** Tasks and moods of the selected case. */
+/** Tasks and moods of the selected case. An answer for a case the user has left is dropped. */
 export async function loadTasks() {
   const caseId = state.selectedCaseId;
-  [state.tasks, state.moods] = caseId
+  const [tasks, moods] = caseId
     ? await Promise.all([
         api(`/cases/${caseId}/tasks`),
         api(`/cases/${caseId}/moods`).catch(() => []),
       ])
     : [[], []];
+  if (caseId === state.selectedCaseId) Object.assign(state, { tasks, moods });
 }
 
 /** Returns whether new notifications arrived, in which case the tasks were reloaded too. */

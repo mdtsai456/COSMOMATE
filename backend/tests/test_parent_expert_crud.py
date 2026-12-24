@@ -121,6 +121,28 @@ def test_create_assignment_empty_tasks_422(client: TestClient) -> None:
     assert resp.status_code == 422
 
 
+def test_task_text_is_trimmed_and_a_blank_title_refused(client: TestClient) -> None:
+    token = login(client, "expert001")
+    case_id = _case_id(client, token)
+
+    def assign(task: dict[str, str]):
+        return client.post(
+            f"/cases/{case_id}/assignments", headers=auth_header(token), json={"tasks": [task]}
+        )
+
+    assert assign({"title": "   "}).status_code == 422
+
+    created = assign({"title": "  閱讀  ", "content": " \n ", "deadline": ""})
+    assert created.status_code == 200, created.text
+    task = created.json()["tasks"][0]
+    assert (task["title"], task["content"], task["deadline"]) == ("閱讀", None, None)
+
+    blank = client.patch(
+        f"/tasks/{task['task_id']}", headers=auth_header(token), json={"title": " "}
+    )
+    assert blank.status_code == 422
+
+
 # ---------- 改 (Update) ----------
 
 

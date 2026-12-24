@@ -108,6 +108,16 @@ a {
   display: none !important;
 }
 
+/* Read aloud, never shown. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 :focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: 2px;
@@ -251,9 +261,13 @@ a {
 
 .note,
 .empty {
-  padding: 1.5rem 0.25rem;
   color: var(--muted);
   font-size: 0.9rem;
+}
+
+/* Stands where content would be, so it keeps some of the room. */
+.empty {
+  padding: 1.5rem 0.25rem;
 }
 
 .error {
@@ -1496,6 +1510,17 @@ body.login-active {
   color: var(--danger);
 }
 
+/* The task a notification was about, for a moment after it is brought into view. */
+@keyframes reveal {
+  from {
+    box-shadow: 0 0 0 3px var(--accent);
+  }
+}
+
+.task-row.is-revealed {
+  animation: reveal 1.8s ease-out;
+}
+
 /* Finished work steps back without becoming hard to read. */
 .task-row.is-done .task-avatar {
   opacity: 0.6;
@@ -1950,8 +1975,17 @@ body.login-active {
     grid-column: 1 / -1;
   }
 
+  /* Five figures as two over three, so no row ends in a gap. */
   .status-kpi {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .status-kpi > * {
+    grid-column: span 2;
+  }
+
+  .status-kpi > :nth-child(-n + 2) {
+    grid-column: span 3;
   }
 
   .status-split {
@@ -1990,7 +2024,17 @@ body.login-active {
 
   .dash-top {
     position: static;
+    gap: 0.5rem;
     padding: 0.8rem 1rem 0.4rem;
+    backdrop-filter: none;
+  }
+
+  .dash-logo {
+    height: 24px;
+  }
+
+  .dash-user {
+    gap: 0.5rem;
   }
 
   .dash-user-name {
@@ -2035,8 +2079,13 @@ body.login-active {
     margin-top: 1.25rem;
   }
 
-  .status-kpi {
-    grid-template-columns: 1fr 1fr;
+  /* One over two pairs. */
+  .status-kpi > :nth-child(n + 2) {
+    grid-column: span 3;
+  }
+
+  .status-kpi > :first-child {
+    grid-column: 1 / -1;
   }
 
   .task-row-main {

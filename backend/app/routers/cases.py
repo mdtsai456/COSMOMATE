@@ -58,12 +58,7 @@ def create_case(body: CaseCreateRequest, user: CurrentUser, conn: Database) -> d
             INSERT INTO cases (case_name, student_id, parent_id, expert_id)
             VALUES (?, ?, ?, ?)
             """,
-            (
-                (body.case_name or "").strip() or None,
-                body.student_id,
-                body.parent_id,
-                user["user_id"],
-            ),
+            (body.case_name, body.student_id, body.parent_id, user["user_id"]),
         )
     except sqlite3.IntegrityError as exc:
         raise HTTPException(

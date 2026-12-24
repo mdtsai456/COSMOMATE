@@ -54,6 +54,7 @@ API 文件：http://127.0.0.1:8000/docs
 ## 前端
 
 `frontend/` 為純 HTML／CSS／JS（原生 ES modules，不需建置），由 FastAPI 同源提供：
+- `index.html`：以 `modulepreload` 列出 `js/` 內每個模組，瀏覽器會一次平行下載；新增或移除模組時要同步這份清單（前端測試會檢查）
 - `app.js`：進入點，決定顯示開場、登入或儀表板
 - `js/state.js`、`js/api.js`、`js/data.js`：畫面狀態、API 呼叫、資料載入
 - `js/dashboard.js`：儀表板外框，組合 `task-board`、`comments`、`calendar`、`mood-card`、`status`、`achievements`、`modals`
@@ -62,7 +63,7 @@ API 文件：http://127.0.0.1:8000/docs
 - `img/`：所有圖片（WebP，已裁成畫面上實際使用的大小）
 - `fonts/`：依 `unicode-range` 切成一百多份的字型，瀏覽器只下載畫面用到的字
 
-登入後為儀表板：左側切換檢視（任務清單／歷史紀錄；Expert 另有狀態追蹤，Student 另有達成成就）、完成度與月曆、任務列表、通知鈴鐺紅點。寬度不足時左側導覽會縮成圖示列，手機上則移到畫面底部。Expert 可用 Case 選單旁的「＋」新增 Case（綁定 Student + Parent）；Expert／Parent 可 Assign／Contract 任務。
+登入後為儀表板：左側切換檢視（任務清單／歷史紀錄；Expert 另有狀態追蹤，Student 另有達成成就）、完成度與月曆、任務列表、通知鈴鐺紅點；點通知會切到該 Case 並捲到那一筆任務。寬度不足時左側導覽會縮成圖示列，手機上則移到畫面底部。Expert 可用 Case 選單旁的「＋」新增 Case（綁定 Student + Parent）；Expert／Parent 可 Assign／Contract 任務。
 
 頁面不載入任何外部網站的資源，回應帶有對應的 Content-Security-Policy。字型檔以內容雜湊命名並長期快取，其餘檔案每次都向伺服器確認是否更新；文字類回應以 gzip 壓縮。
 

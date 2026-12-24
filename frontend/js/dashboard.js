@@ -10,7 +10,7 @@ import { showPage } from "./page.js";
 import { completion, studentLevel, TASKS_PER_LEVEL, tasksToNextLevel } from "./progress.js";
 import { caseTitle, resetTaskList, selectedCase, state } from "./state.js";
 import { statusSection } from "./status.js";
-import { bindTaskBoards, renderTaskBoards } from "./task-board.js";
+import { bindTaskBoards, renderTaskBoards, revealTask } from "./task-board.js";
 
 /** The pages of the dashboard. `count` is the number shown beside the name, if any. */
 const VIEWS = {
@@ -202,7 +202,7 @@ function notificationItem(n) {
   return `
     <li>
       <button type="button" class="notif-item${n.is_read ? "" : " unread"}"
-        data-notif-id="${n.notification_id}" data-case-id="${n.case_id}">
+        data-notif-id="${n.notification_id}" data-case-id="${n.case_id}" data-task="${n.task_id}">
         <span>${n.type === "task_completed" ? "任務已完成" : "新任務指派"}：${escapeHtml(n.task_title)}</span>
         <small>${escapeHtml(n.actor_name)}（${n.actor_role}）${formatTime(n.created_at)}</small>
       </button>
@@ -375,10 +375,11 @@ async function showCase(caseId, markRead) {
   if (state.user) renderApp();
 }
 
-/** Opening a notification marks it read and shows the tasks of the case it is about. */
-function openNotification({ notifId, caseId }) {
+/** Opening a notification marks it read and shows the task it is about. */
+async function openNotification({ notifId, caseId, task }) {
   state.view = "open";
-  showCase(Number(caseId), () =>
+  await showCase(Number(caseId), () =>
     api("/notifications/read", { method: "POST", body: { ids: [Number(notifId)] } })
   );
+  revealTask(Number(task));
 }

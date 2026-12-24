@@ -22,7 +22,7 @@ router = APIRouter(prefix="/cases", tags=["assignments"])
 
 
 def parse_start_date(deadline: str | None) -> date:
-    found = re.match(r"\s*(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})", deadline or "")
+    found = re.search(r"(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})", deadline or "")
     return date(*map(int, found.groups())) if found else taiwan.today()
 
 
@@ -46,7 +46,7 @@ def expand_recurring_task(template: TaskItemIn, plan: RecurringPlanIn) -> list[T
 
     tasks = []
     for number, day in enumerate(dates, start=1):
-        session = f"每次 {plan.daily_duration.strip()}（第 {number}/{len(dates)} 次）"
+        session = f"每次 {plan.daily_duration}（第 {number}/{len(dates)} 次）"
         tasks.append(
             TaskItemIn(
                 title=template.title,
