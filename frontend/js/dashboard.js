@@ -7,7 +7,7 @@ import { escapeHtml } from "./html.js";
 import { openAssign, openClearHistory, openNewCase } from "./modals.js";
 import { bindMoodCard, moodCard } from "./mood-card.js";
 import { showPage } from "./page.js";
-import { recordPlace } from "./place.js";
+import { isHere, recordPlace } from "./place.js";
 import { completion, studentLevel, TASKS_PER_LEVEL, tasksToNextLevel } from "./progress.js";
 import { caseTitle, resetTaskList, selectedCase, state } from "./state.js";
 import { statusSection } from "./status.js";
@@ -368,9 +368,14 @@ export function canShow({ view, caseId }) {
   );
 }
 
-/** Back and Forward return to a place the user was at before. */
+/** Back closes an open dialog. Otherwise Back and Forward return to a place the user was at. */
 window.addEventListener("popstate", ({ state: place }) => {
-  if (!state.user || !place || !canShow(place)) return;
+  const dialog = document.querySelector("dialog[open]");
+  if (dialog) {
+    dialog.close();
+    return;
+  }
+  if (!state.user || !place || isHere(place) || !canShow(place)) return;
   state.view = place.view;
   state.error = "";
   if (place.caseId === state.selectedCaseId) {
