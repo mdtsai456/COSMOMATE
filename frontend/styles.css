@@ -2058,8 +2058,15 @@ body.login-active {
     reading-flow: grid-order;
   }
 
-  /* A student opens the phone to do the tasks, so they come before the figures. */
+  /*
+   * A student opens the phone to note the day's mood and do the tasks, so those come first.
+   * The overview's cards are laid out with everything else, and its figures go to the end.
+   */
   [data-role="Student"] .dash-stats {
+    display: contents;
+  }
+
+  [data-role="Student"] :is(.progress-card, .calendar-card) {
     order: 1;
   }
 
