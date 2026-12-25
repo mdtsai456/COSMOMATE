@@ -14,8 +14,21 @@ export async function loadSession(caseId) {
 export async function loadCases(selected = state.selectedCaseId) {
   state.cases = await api("/cases");
   const found = state.cases.some((c) => c.case_id === selected);
-  state.selectedCaseId = found ? selected : (state.cases[0]?.case_id ?? null);
-  await loadTasks();
+  await selectCase(found ? selected : (state.cases[0]?.case_id ?? null));
+}
+
+/**
+ * Selects a case and loads its tasks. If they do not come, the case whose tasks the page has
+ * is the selected one again, unless the user has chosen yet another meanwhile.
+ */
+export async function selectCase(caseId) {
+  state.selectedCaseId = caseId;
+  try {
+    await loadTasks();
+  } catch (err) {
+    if (state.selectedCaseId === caseId) state.selectedCaseId = state.tasksCaseId;
+    throw err;
+  }
 }
 
 /** How many changes were made here to the tasks and the moods. */
@@ -64,7 +77,7 @@ export async function loadTasks() {
     : [[], []];
   if (caseId !== state.selectedCaseId) return;
   if (asked !== changes) return loadTasks();
-  Object.assign(state, { tasks, moods });
+  Object.assign(state, { tasks, moods, tasksCaseId: caseId });
 }
 
 /**

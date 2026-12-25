@@ -144,9 +144,14 @@ export async function openNewCase(onSaved) {
           case_name: case_name.value.trim() || null,
         },
       });
-      await loadCases(created.case_id);
-      shut(dialog);
-      onSaved();
+      // The case is there now, whether or not its tasks come: the dialog has done its work, and
+      // the page lists the case. What fails from here on is told on the page.
+      try {
+        await loadCases(created.case_id);
+      } finally {
+        shut(dialog);
+        onSaved();
+      }
     });
   });
 
@@ -159,7 +164,8 @@ export async function openNewCase(onSaved) {
     parent_id.innerHTML = userOptions("Parent", parents);
   } catch (err) {
     student_id.innerHTML = parent_id.innerHTML = `<option value="">載入失敗</option>`;
-    setError(err.message, form);
+    // Cancelled meanwhile, the dialog has nobody left to tell.
+    if (form.closest("dialog[open]")) setError(err.message, form);
   }
 }
 

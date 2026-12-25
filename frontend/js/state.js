@@ -7,6 +7,8 @@ const signedOut = () => ({
   selectedCaseId: null,
   tasks: [],
   moods: [],
+  /** The case the tasks and the moods are of. The selected one's may still be on their way. */
+  tasksCaseId: null,
   moodPick: null,
   moodNote: "",
   moodDraftKey: null,

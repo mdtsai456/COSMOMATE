@@ -11,6 +11,7 @@ const {
   changeMoods,
   changeTasks,
   keepComments,
+  loadCases,
   loadDueTasks,
   loadNews,
   loadSession,
@@ -18,6 +19,7 @@ const {
   readAllNotifications,
   recountUnread,
   refreshUnread,
+  selectCase,
 } = await import("../frontend/js/data.js");
 const { clearSession, closeComments, state } = await import("../frontend/js/state.js");
 
@@ -97,6 +99,72 @@ function holdFirstAnswers(lists) {
   };
   return () => held.forEach((letGo) => letGo());
 }
+
+/** A server with three cases, each with one task. The tasks of the cases in `down` fail. */
+function threeCases(...down) {
+  const there = { down: new Set(down) };
+  globalThis.fetch = async (path) => {
+    const [caseId, what] = path.split("/").slice(2);
+    if (!what) return new Response(JSON.stringify([1, 2, 3].map((case_id) => ({ case_id }))));
+    if (there.down.has(Number(caseId))) throw new TypeError("Failed to fetch");
+    return new Response(JSON.stringify(what === "tasks" ? [{ task_id: caseId * 10 }] : []));
+  };
+  return there;
+}
+
+test("a case whose tasks do not come leaves the one before selected, with its tasks", async () => {
+  clearSession();
+  const there = threeCases(2);
+  await selectCase(1);
+
+  await assert.rejects(selectCase(2));
+  assert.equal(state.selectedCaseId, 1);
+  assert.deepEqual(state.tasks, [{ task_id: 10 }]);
+
+  there.down.clear();
+  await selectCase(2);
+  assert.equal(state.selectedCaseId, 2);
+  assert.deepEqual(state.tasks, [{ task_id: 20 }]);
+});
+
+test("two cases chosen in a row that both fail leave the case whose tasks are here", async () => {
+  clearSession();
+  threeCases(2, 3);
+  await selectCase(1);
+
+  const answers = await Promise.allSettled([selectCase(2), selectCase(3)]);
+
+  assert.deepEqual(answers.map((answer) => answer.status), ["rejected", "rejected"]);
+  assert.equal(state.selectedCaseId, 1);
+  assert.deepEqual(state.tasks, [{ task_id: 10 }]);
+});
+
+test("a case that fails to come leaves a case chosen after it alone", async () => {
+  clearSession();
+  threeCases(2);
+  await selectCase(1);
+
+  const [first] = await Promise.allSettled([selectCase(2), selectCase(3)]);
+
+  assert.equal(first.status, "rejected");
+  assert.equal(state.selectedCaseId, 3);
+  assert.deepEqual(state.tasks, [{ task_id: 30 }]);
+});
+
+test("a case that is new among the cases is not selected until its tasks come", async () => {
+  clearSession();
+  const there = threeCases(3);
+  await selectCase(1);
+
+  await assert.rejects(loadCases(3));
+  assert.equal(state.cases.length, 3, "the case is listed all the same");
+  assert.equal(state.selectedCaseId, 1);
+
+  there.down.clear();
+  await loadCases(3);
+  assert.equal(state.selectedCaseId, 3);
+  assert.deepEqual(state.tasks, [{ task_id: 30 }]);
+});
 
 test("a task list asked for before a change made here is asked for again", async () => {
   // The first list was read before the change, the second after it.

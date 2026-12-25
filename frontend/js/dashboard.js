@@ -1,7 +1,7 @@
 import { achievementsSection, levelImage } from "./achievements.js";
 import { api, endSession, setError, submitOnce } from "./api.js";
 import { calendarCard, moveMonth } from "./calendar.js";
-import { loadCases, loadTasks, readAllNotifications, refreshUnread } from "./data.js";
+import { loadCases, readAllNotifications, refreshUnread, selectCase } from "./data.js";
 import { formatTime } from "./dates.js";
 import { escapeHtml } from "./html.js";
 import {
@@ -70,6 +70,18 @@ const icon = (paths) =>
  */
 let arriving = 0;
 
+/** How long a case may take before the page shows that it waits for one. */
+const SLOW_MS = 150;
+let slow = false;
+let slowTimer;
+
+/** Marks the page that is on screen as waiting for a case, or as waiting no more. */
+function markWaiting() {
+  const body = document.querySelector(".dash-body");
+  body?.toggleAttribute("inert", arriving > 0);
+  body?.classList.toggle("is-slow", slow);
+}
+
 export function renderApp() {
   // A request can end after the login did. The login page is on screen then, and stays.
   if (!state.user) return;
@@ -86,9 +98,7 @@ export function renderApp() {
         ${hasCase ? sidebar(stats) : ""}
         <div class="dash-main">
           ${topBar()}
-          <main class="dash-body"${arriving ? " inert" : ""}>
-            ${hasCase ? currentView(stats) : noCase()}
-          </main>
+          <main class="dash-body">${hasCase ? currentView(stats) : noCase()}</main>
         </div>
       </div>
       <div class="notif-panel" id="notif-panel" tabindex="-1"${listed ? "" : " hidden"}>
@@ -99,6 +109,7 @@ export function renderApp() {
         <ul class="notif-list">${listed ?? `<li class="empty">載入中…</li>`}</ul>
       </div>
     `);
+    markWaiting();
     renderTaskBoards();
   });
   state.appEntered = true;
@@ -432,43 +443,59 @@ window.addEventListener("popstate", ({ state: place }) => {
     history.back();
     return;
   }
-  state.view = place.view;
   setError("");
   if (place.caseId === state.selectedCaseId) {
+    state.view = place.view;
     resetTaskList();
     renderApp();
   } else {
-    showCase(place.caseId);
+    showCase(place.caseId, { view: place.view });
   }
 });
 
-/** Shows another case. A failure leaves the page as it was, with the reason on it. */
-async function showCase(caseId, markRead) {
-  const before = state.selectedCaseId;
+/**
+ * Shows another case, in `view` if one is given, after `markRead` if there is something to mark.
+ * A failure leaves the page as it was, case and view, with the reason on it.
+ */
+async function showCase(caseId, { view = state.view, markRead } = {}) {
+  const { user, view: viewBefore } = state;
   // A case created since the page was loaded is not among the cases yet.
   const known = state.cases.some((c) => c.case_id === caseId);
+  state.view = view;
   setError("");
+  if (!arriving) {
+    slowTimer = setTimeout(() => {
+      slow = true;
+      markWaiting();
+    }, SLOW_MS);
+  }
   arriving += 1;
-  document.querySelector(".dash-body")?.setAttribute("inert", "");
+  markWaiting();
   try {
     await markRead?.();
-    state.selectedCaseId = caseId;
+    // Signed out meanwhile: there is nobody to select the case for.
+    if (state.user !== user) return;
     resetTaskList();
-    await Promise.all([known ? loadTasks() : loadCases(caseId), refreshUnread()]);
+    await Promise.all([known ? selectCase(caseId) : loadCases(caseId), refreshUnread()]);
   } catch (err) {
-    state.selectedCaseId = before;
+    if (state.user !== user) return;
+    // The case did not come, so neither does its view, unless the user chose another since.
+    if (state.view === view) state.view = viewBefore;
     setError(err.message);
+  } finally {
+    arriving -= 1;
+    if (!arriving) {
+      clearTimeout(slowTimer);
+      slow = false;
+    }
   }
-  arriving -= 1;
-  if (state.user) renderApp();
+  renderApp();
 }
 
 /** Opening a notification marks it read and shows the task it is about. */
 async function openNotification({ notifId, caseId, task }) {
   showNotifications(false);
-  state.view = "open";
-  await showCase(Number(caseId), () =>
-    api("/notifications/read", { method: "POST", body: { ids: [Number(notifId)] } })
-  );
+  const read = { method: "POST", body: { ids: [Number(notifId)] } };
+  await showCase(Number(caseId), { view: "open", markRead: () => api("/notifications/read", read) });
   revealTask(Number(task));
 }

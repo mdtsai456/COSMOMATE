@@ -38,6 +38,7 @@ function form(within) {
   const field = (fields, name) => (fields[name] ??= { value: "", checked: false });
   return {
     elements: new Proxy({}, { get: field }),
+    closest: (asked) => (asked === "dialog[open]" && within.open ? within : null),
     querySelector: (asked) => (asked === "[type=submit]" ? within.button : part()),
     addEventListener(type, bound) {
       if (type === "submit") this.send = () => bound({ preventDefault() {} });
@@ -261,6 +262,55 @@ test("a dialog for a new case stays whichever case comes to be selected", async 
   assert.equal(there.dialog, opened);
   assert.equal(opened.open, true);
   assert.equal(opened.form.elements.case_name.value, "Case-S004");
+});
+
+test("a case that was created closes its dialog, also when its tasks do not come", async () => {
+  const there = page();
+  const asked = [];
+  globalThis.fetch = async (path, { method }) => {
+    asked.push(`${method} ${path}`);
+    if (path.endsWith("/tasks")) throw new TypeError("Failed to fetch");
+    const cases = { POST: { case_id: 9 }, GET: [{ case_id: 1 }, { case_id: 9 }] };
+    return new Response(JSON.stringify(path === "/cases" ? cases[method] : []));
+  };
+  let drawn = 0;
+  Object.assign(state, { selectedCaseId: 1, tasksCaseId: 1, tasks: [{ task_id: 3 }] });
+  await openNewCase(() => (drawn += 1));
+  const opened = there.dialog;
+
+  opened.form.send();
+  await answered(opened.button);
+
+  assert.equal(asked.includes("POST /cases"), true);
+  assert.equal(state.cases.length, 2, "the page lists the new case");
+  assert.equal(state.selectedCaseId, 1, "and still shows the one whose tasks it has");
+  assert.deepEqual(state.tasks, [{ task_id: 3 }]);
+  assert.equal(there.dialog, null);
+  assert.equal(drawn, 1);
+  assert.equal(there.toast.textContent, "無法連線，請檢查網路後再試一次");
+});
+
+test("a dialog for a new case tells of the lists it did not get, unless cancelled", async () => {
+  const there = page();
+  let fail;
+  globalThis.fetch = () => new Promise((_resolve, reject) => (fail = reject));
+
+  const stayed = openNewCase(() => {});
+  const open = there.dialog;
+  fail(new TypeError("Failed to fetch"));
+  await stayed;
+  assert.equal(open.error.textContent, "無法連線，請檢查網路後再試一次");
+  open.close();
+  open.remove();
+
+  const cancelled = openNewCase(() => {});
+  const gone = there.dialog;
+  gone.close();
+  gone.remove();
+  fail(new TypeError("Failed to fetch"));
+  await cancelled;
+  assert.equal(gone.error.textContent, "");
+  assert.equal(there.toast.textContent, "");
 });
 
 test("clearing the records asks for the case the dialog was opened in", async () => {
