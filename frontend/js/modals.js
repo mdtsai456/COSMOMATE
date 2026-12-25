@@ -243,7 +243,7 @@ export function openAssign(onSaved) {
   form.addEventListener("submit", (e) => {
     e.preventDefault();
     submitOnce(form.querySelector("[type=submit]"), async () => {
-      const due = recurring.checked ? start.value : deadline.value.replace("T", " ");
+      const due = recurring.checked ? start.value : deadline.value;
       const assigned = await api(`/cases/${caseId}/assignments`, {
         method: "POST",
         body: {

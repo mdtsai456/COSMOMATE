@@ -11,6 +11,8 @@ const signedOut = () => ({
   moods: [],
   /** The case the tasks and the moods are of. The selected one's may still be on their way. */
   tasksCaseId: null,
+  /** The revision of that case the tasks and the moods are at least as new as. */
+  tasksRevision: null,
   moodPick: null,
   moodNote: "",
   moodDraftKey: null,

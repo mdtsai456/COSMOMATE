@@ -32,7 +32,7 @@ function moodWeek() {
 }
 
 /** What the student fills in each day. */
-function moodForm() {
+function moodForm(today) {
   const picks = MOODS.map(
     (m) => `
       <button type="button" class="mood-pick" data-mood="${m.id}"
@@ -47,7 +47,7 @@ function moodForm() {
       placeholder="用一句話記下今天的感覺…">${escapeHtml(state.moodNote)}</textarea>
     <div class="mood-actions">
       <span class="note" id="mood-saved" role="status"></span>
-      <button type="button" class="btn" id="mood-save">儲存今天的心情</button>
+      <button type="button" class="btn" id="mood-save" data-day="${today}">儲存今天的心情</button>
     </div>`;
 }
 
@@ -78,7 +78,7 @@ export function moodCard() {
       ${moodWeek()}
       ${
         state.user.role === "Student"
-          ? moodForm()
+          ? moodForm(today)
           : moodToday(state.moods.find((m) => m.entry_date === today))
       }
       ${recent.length ? `<ul class="mood-recent" aria-label="前幾天的紀錄">${recentHtml.join("")}</ul>` : ""}
@@ -108,7 +108,7 @@ export function bindMoodCard() {
       const caseId = state.selectedCaseId;
       const saved = await api(`/cases/${caseId}/moods`, {
         method: "PUT",
-        body: { mood: state.moodPick, note: state.moodNote, entry_date: todayKey() },
+        body: { mood: state.moodPick, note: state.moodNote, entry_date: save.dataset.day },
       });
       // The answer may arrive after the user went on to another case, or to a view without
       // the card.

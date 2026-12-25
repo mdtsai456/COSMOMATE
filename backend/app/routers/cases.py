@@ -45,14 +45,6 @@ def create_case(body: CaseCreateRequest, user: CurrentUser, conn: Database) -> d
     _require_active_user(conn, body.student_id, "Student", "學生")
     _require_active_user(conn, body.parent_id, "Parent", "家長")
 
-    conn.execute(
-        """
-        INSERT INTO student_parent_links (student_id, parent_id)
-        VALUES (?, ?)
-        ON CONFLICT DO NOTHING
-        """,
-        (body.student_id, body.parent_id),
-    )
     try:
         created = conn.execute(
             """

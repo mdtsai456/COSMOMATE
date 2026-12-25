@@ -85,10 +85,10 @@ globalThis.document = {
       "tasks-title": { scrollIntoView() {} },
     })[id] ?? null,
   querySelector: (asked) => (asked === ".dash-body" ? there.body : null),
-  querySelectorAll: (asked) => (asked === "[data-day]" ? there.days : []),
+  querySelectorAll: (asked) => (asked === ".cal-day[data-day]" ? there.days : []),
 };
 
-const { renderApp } = await import("../frontend/js/dashboard.js");
+const { isOutdated, renderApp } = await import("../frontend/js/dashboard.js");
 const { loadTasks } = await import("../frontend/js/data.js");
 const { clearSession, state } = await import("../frontend/js/state.js");
 
@@ -171,7 +171,7 @@ async function bringNews() {
 // The tests say when a case has been on its way for long. The clock is one for all of them: the
 // page keeps the timer of a message it showed, and stopping that on a clock set up anew would
 // stop another.
-mock.timers.enable({ apis: ["setTimeout"] });
+mock.timers.enable({ apis: ["setTimeout", "Date"], now: new Date(2026, 1, 2, 12) });
 beforeEach(() => mock.timers.runAll());
 
 test("a case that comes is shown in the view that was asked for", async () => {
@@ -501,8 +501,24 @@ test("open tasks are sorted by when they are due", () => {
   state.tasks.push(task(4, "2999-01-01 18:00", finished));
   renderApp();
 
-  const boards = [...there.boards.innerHTML.matchAll(/data-board="(\w+)"/g)].map(([, name]) => name);
+  const boards = [...there.html.matchAll(/data-board="(\w+)"/g)].map(([, name]) => name);
   assert.deepEqual([...new Set(boards)], ["overdue", "today", "undated", "later", "done"]);
+});
+
+test("the page is out of date once a deadline or midnight has passed", () => {
+  mock.timers.setTime(new Date(2026, 1, 3, 17, 59).getTime());
+  lookAt("open");
+  state.tasks = [task(1, "2026-02-03 18:00")];
+  renderApp();
+  assert.equal(isOutdated(), false);
+
+  mock.timers.setTime(new Date(2026, 1, 3, 18, 1).getTime());
+  assert.equal(isOutdated(), true);
+  renderApp();
+  assert.equal(isOutdated(), false);
+
+  mock.timers.setTime(new Date(2026, 1, 4, 0, 1).getTime());
+  assert.equal(isOutdated(), true);
 });
 
 test("a day pressed on the calendar shows its tasks; pressed again, all of them", () => {
@@ -515,7 +531,7 @@ test("a day pressed on the calendar shows its tasks; pressed again, all of them"
   const press = () => there.days.find((d) => d.dataset.day === "2026-02-03").bound.click();
 
   press();
-  const rows = [...there.boards.innerHTML.matchAll(/data-task-id="(\d+)"/g)].map(([, id]) => id);
+  const rows = [...there.html.matchAll(/data-task-id="(\d+)"/g)].map(([, id]) => id);
   assert.deepEqual(rows, ["3", "1"]);
   assert.match(there.html, /id="all-days-btn"/);
 

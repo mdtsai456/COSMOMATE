@@ -1,7 +1,7 @@
 /** Loads what the signed-in user sees into the state. */
 
 import { api } from "./api.js";
-import { state } from "./state.js";
+import { selectedCase, state } from "./state.js";
 
 /** `caseId` is the case to show, if the user turns out to have it. */
 export async function loadSession(caseId) {
@@ -66,19 +66,28 @@ export function keepComments(taskId, comments) {
   Object.assign(state, { commentTaskId: taskId, comments });
 }
 
-/** Tasks and moods of the selected case. An answer for a case the user has left is dropped. */
-export async function loadTasks() {
+/** Counts the times the tasks were asked for, and tells which of them was the last to arrive. */
+let turns = 0;
+let arrived = 0;
+
+/**
+ * Tasks and moods of the selected case, which is known to have come to `revision`. An answer for
+ * a case the user has left is dropped, and so is one that a later answer has overtaken.
+ */
+export async function loadTasks(revision = selectedCase()?.revision) {
   const caseId = state.selectedCaseId;
   const asked = changes;
+  const turn = (turns += 1);
   const [tasks, moods] = caseId
     ? await Promise.all([
         api(`/cases/${caseId}/tasks`),
         api(`/cases/${caseId}/moods`),
       ])
     : [[], []];
-  if (caseId !== state.selectedCaseId) return;
-  if (asked !== changes) return loadTasks();
-  Object.assign(state, { tasks, moods, tasksCaseId: caseId });
+  if (caseId !== state.selectedCaseId || turn < arrived) return;
+  if (asked !== changes) return loadTasks(revision);
+  arrived = turn;
+  Object.assign(state, { tasks, moods, tasksCaseId: caseId, tasksRevision: revision });
 }
 
 /** Counts the unread notifications. A count that does not come leaves the last one known. */
@@ -109,14 +118,16 @@ export async function loadNews() {
   if (token !== state.token) return false;
 
   const known = new Map(state.cases.map((c) => [c.case_id, c.revision]));
-  const changed = cases.filter((c) => known.get(c.case_id) !== c.revision);
-  if (!changed.length) return false;
+  const changed = cases.some((c) => known.get(c.case_id) !== c.revision);
+  const shown = cases.find((c) => c.case_id === state.selectedCaseId);
+  // The tasks may be older than what is known of their case: it changed while another was shown.
+  const isBehind =
+    shown && (shown.case_id !== state.tasksCaseId || shown.revision !== state.tasksRevision);
+  if (!changed && !isBehind) return false;
 
-  if (!state.selectedCaseId) await selectCase(cases[0].case_id);
-  else if (changed.some((c) => c.case_id === state.selectedCaseId)) {
-    await loadTasks();
-    await refreshThread();
-  }
+  if (isBehind) await loadTasks(shown.revision);
+  else if (!state.selectedCaseId) await selectCase(cases[0].case_id);
+  await refreshThread();
   if (token !== state.token) return false;
   // A case created here while the list was on its way is not in it.
   const listed = new Set(cases.map((c) => c.case_id));

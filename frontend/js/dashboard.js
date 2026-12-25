@@ -23,7 +23,7 @@ import {
   state,
 } from "./state.js";
 import { statusSection } from "./status.js";
-import { bindTaskBoards, renderTaskBoards, revealTask } from "./task-board.js";
+import { bindTaskBoards, revealTask, taskBoards, timeOnPage } from "./task-board.js";
 
 /** The pages of the dashboard. `count` is the number shown beside the name, if any. */
 const VIEWS = {
@@ -107,9 +107,16 @@ function markWaiting() {
   body?.classList.toggle("is-slow", waits && slow);
 }
 
+/** When the page was drawn, as far as it shows. */
+let drawnAt;
+
+/** Whether a deadline or midnight has passed since the page was drawn. */
+export const isOutdated = () => drawnAt !== timeOnPage();
+
 export function renderApp() {
   // A request can end after the login did. The login page is on screen then, and stays.
   if (!state.user) return;
+  drawnAt = timeOnPage();
   closeDialogOfAnotherCase();
   recordPlace(overlaid());
   // Open notifications stay open, with what they list, when an answer draws the page again.
@@ -135,7 +142,6 @@ export function renderApp() {
       </div>
     `);
     markWaiting();
-    renderTaskBoards();
   });
   state.appEntered = true;
   bindShell();
@@ -351,7 +357,7 @@ function taskSection(stats) {
         </div>
         <div class="section-actions">${taskSectionButtons()}</div>
       </header>
-      <div id="task-boards" data-drawn-for="${state.view}"></div>
+      <div id="task-boards" data-drawn-for="${state.view}">${taskBoards()}</div>
     </section>`;
 }
 
@@ -396,7 +402,7 @@ function bindShell() {
   );
   on("cal-prev", "click", rerender(() => moveMonth(-1)));
   on("cal-next", "click", rerender(() => moveMonth(1)));
-  document.querySelectorAll("[data-day]").forEach((button) => {
+  document.querySelectorAll(".cal-day[data-day]").forEach((button) => {
     button.addEventListener("click", () => showDay(button.dataset.day));
   });
   on("all-days-btn", "click", () => {
