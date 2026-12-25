@@ -64,6 +64,12 @@ const NO_CASE = {
 const icon = (paths) =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
 
+/**
+ * Cases that are on their way. Until they arrive the page still shows the case before, and
+ * takes no press: its buttons would act on the case that is selected already.
+ */
+let arriving = 0;
+
 export function renderApp() {
   // A request can end after the login did. The login page is on screen then, and stays.
   if (!state.user) return;
@@ -80,7 +86,9 @@ export function renderApp() {
         ${hasCase ? sidebar(stats) : ""}
         <div class="dash-main">
           ${topBar()}
-          <main class="dash-body">${hasCase ? currentView(stats) : noCase()}</main>
+          <main class="dash-body"${arriving ? " inert" : ""}>
+            ${hasCase ? currentView(stats) : noCase()}
+          </main>
         </div>
       </div>
       <div class="notif-panel" id="notif-panel" tabindex="-1"${listed ? "" : " hidden"}>
@@ -438,6 +446,8 @@ async function showCase(caseId, markRead) {
   // A case created since the page was loaded is not among the cases yet.
   const known = state.cases.some((c) => c.case_id === caseId);
   setError("");
+  arriving += 1;
+  document.querySelector(".dash-body")?.setAttribute("inert", "");
   try {
     await markRead?.();
     state.selectedCaseId = caseId;
@@ -445,11 +455,9 @@ async function showCase(caseId, markRead) {
     await Promise.all([known ? loadTasks() : loadCases(caseId), refreshUnread()]);
   } catch (err) {
     state.selectedCaseId = before;
-    // A dialog opened for the case that did not arrive goes first, or the reason would be
-    // written into it.
-    closeDialogOfAnotherCase();
     setError(err.message);
   }
+  arriving -= 1;
   if (state.user) renderApp();
 }
 

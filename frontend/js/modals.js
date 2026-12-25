@@ -151,7 +151,7 @@ export async function openNewCase(onSaved) {
     parent_id.innerHTML = userOptions("Parent", parents);
   } catch (err) {
     student_id.innerHTML = parent_id.innerHTML = `<option value="">載入失敗</option>`;
-    setError(err.message);
+    setError(err.message, form);
   }
 }
 

@@ -41,14 +41,15 @@ const TOAST_MS = 6000;
 let toastTimer;
 
 /**
- * Shows a message where the user is looking: in the open dialog or beside the form, where it
- * stays until the next try. Otherwise it floats over the page, and leaves by itself.
+ * Shows a message where the user is looking. What was asked from `within` an open dialog is
+ * answered in that dialog, and a login in its form: there the message stays until the next try.
+ * Everything else floats over the page, and leaves by itself.
  */
-export function setError(message) {
+export function setError(message, within) {
   const toast = document.getElementById("toast");
   const slot =
-    document.querySelector("dialog[open] [data-error]") ??
-    document.querySelector("[data-error]") ??
+    within?.closest("dialog[open]")?.querySelector("[data-error]") ??
+    document.querySelector("#app [data-error]") ??
     toast;
   slot.textContent = message;
   if (slot !== toast) return;
@@ -60,11 +61,11 @@ export function setError(message) {
 export async function submitOnce(button, request) {
   if (button.disabled) return;
   button.disabled = true;
-  setError("");
+  setError("", button);
   try {
     await request();
   } catch (err) {
-    setError(err.message);
+    setError(err.message, button);
   } finally {
     button.disabled = false;
   }

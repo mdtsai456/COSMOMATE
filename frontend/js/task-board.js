@@ -290,7 +290,7 @@ const ACTIONS = {
   edit: (taskId) => {
     state.editingTaskId = taskId;
     renderTaskBoards();
-    document.querySelector(".edit-form input").focus();
+    document.querySelector(".edit-form input")?.focus();
   },
   "cancel-edit": (taskId) => {
     state.editingTaskId = null;
@@ -301,7 +301,7 @@ const ACTIONS = {
   reply: (_taskId, button) => {
     state.replyingToId = Number(button.dataset.commentId);
     renderTaskBoards();
-    document.querySelector(".comment-form[data-parent-id] textarea").focus();
+    document.querySelector(".comment-form[data-parent-id] textarea")?.focus();
   },
   "cancel-reply": () => {
     const commentId = state.replyingToId;
