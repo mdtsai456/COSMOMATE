@@ -191,11 +191,14 @@ function toggleBoard(element) {
   board.querySelector("[data-action=toggle-board]").focus({ preventScroll: true });
 }
 
-/** Opens the board a task lies in and brings the task into view. */
+/**
+ * Opens the board a task lies in and brings the task into view. The user may have gone on to
+ * a view without boards while the task was on its way.
+ */
 export function revealTask(taskId) {
   const task = state.tasks.find((t) => t.task_id === taskId);
-  if (!task) return;
-  const name = BOARDS_BY_VIEW[state.view].find((board) => BOARDS[board].holds(task));
+  const name = task && BOARDS_BY_VIEW[state.view]?.find((board) => BOARDS[board].holds(task));
+  if (!name) return;
   state.boardsOpen[name] = true;
   renderTaskBoards();
 
@@ -295,8 +298,11 @@ async function loadComments(taskId, onSaved) {
 
 /** Opens a task's thread. A second press closes it, also while its comments are on their way. */
 async function toggleComments(taskId, _button, onSaved) {
-  if (state.commentWantedId === taskId) {
+  const wanted = state.commentWantedId;
+  if ([wanted, state.commentTaskId].includes(taskId)) {
     closeComments();
+    // Closing the open thread leaves another one that is on its way wanted.
+    if (wanted !== taskId) state.commentWantedId = wanted;
     renderTaskBoards();
     return;
   }
