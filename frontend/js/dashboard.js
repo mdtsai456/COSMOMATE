@@ -60,6 +60,8 @@ const icon = (paths) =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
 
 export function renderApp() {
+  // A request can end after the login did. The login page is on screen then, and stays.
+  if (!state.user) return;
   recordPlace();
   // A dialog still open has done its work. Closing it hands the keyboard back to what opened it.
   document.querySelector("dialog[open]")?.close();

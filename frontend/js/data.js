@@ -16,7 +16,7 @@ export async function loadCases(selected = state.selectedCaseId) {
   await loadTasks();
 }
 
-/** How many changes were made here to the tasks. */
+/** How many changes were made here to the tasks and the moods. */
 let changes = 0;
 
 /**
@@ -26,6 +26,12 @@ let changes = 0;
 export function changeTasks(change) {
   changes += 1;
   state.tasks = change(state.tasks);
+}
+
+/** The same for the moods, which are loaded with the tasks. */
+export function changeMoods(change) {
+  changes += 1;
+  state.moods = change(state.moods);
 }
 
 /** Tasks and moods of the selected case. An answer for a case the user has left is dropped. */

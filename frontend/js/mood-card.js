@@ -1,4 +1,5 @@
 import { api, setError, submitOnce } from "./api.js";
+import { changeMoods } from "./data.js";
 import { daysEnding, shortDay, todayKey, WEEKDAYS } from "./dates.js";
 import { escapeHtml } from "./html.js";
 import { MOODS, moodImage, moodLabel } from "./moods.js";
@@ -108,7 +109,7 @@ export function bindMoodCard() {
         method: "PUT",
         body: { mood: state.moodPick, note: state.moodNote, entry_date: todayKey() },
       });
-      state.moods = [saved, ...state.moods.filter((m) => m.entry_date !== saved.entry_date)];
+      changeMoods((moods) => [saved, ...moods.filter((m) => m.entry_date !== saved.entry_date)]);
       document.querySelector(".mood-week").outerHTML = moodWeek();
       document.getElementById("mood-saved").textContent = "已儲存";
     });

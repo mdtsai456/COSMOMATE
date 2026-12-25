@@ -327,12 +327,23 @@ function postComment(taskId, form) {
 
 const taskIdOf = (el) => Number(el.closest("[data-task-id]")?.dataset.taskId);
 
+/**
+ * `onSaved` for something pressed now. Its answer may arrive after the user has gone on to
+ * another case, whose tasks are still on their way; the page is not drawn for the old one then.
+ */
+function inThisCase(onSaved) {
+  const caseId = state.selectedCaseId;
+  return (...args) => {
+    if (caseId === state.selectedCaseId) onSaved(...args);
+  };
+}
+
 export function bindTaskBoards(onSaved) {
   const boards = document.getElementById("task-boards");
 
   boards.addEventListener("click", (e) => {
     const element = e.target.closest("[data-action]");
-    if (element) ACTIONS[element.dataset.action](taskIdOf(element), element, onSaved);
+    if (element) ACTIONS[element.dataset.action](taskIdOf(element), element, inThisCase(onSaved));
   });
 
   // Enter held down presses a button once. Without this, holding it on 完成 would go on to
@@ -344,6 +355,6 @@ export function bindTaskBoards(onSaved) {
   boards.addEventListener("submit", (e) => {
     e.preventDefault();
     const send = e.target.matches(".edit-form") ? saveEdit : postComment;
-    send(taskIdOf(e.target), e.target, onSaved);
+    send(taskIdOf(e.target), e.target, inThisCase(onSaved));
   });
 }

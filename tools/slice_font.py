@@ -105,17 +105,20 @@ def main() -> None:
             for old in OUTPUT.glob("swei-gothic*"):
                 old.unlink()
             rules = [cut(font, unicode_range) for unicode_range in unicode_ranges()]
-            others = HEADER + "\n".join(filter(None, rules))
+            others, replaced = HEADER + "\n".join(filter(None, rules)), ""
         else:
             others, _, replaced = STYLES.read_text(encoding="utf-8").partition(INTERFACE)
-            for name in SLICE.findall(replaced):
-                (OUTPUT / name).unlink(missing_ok=True)
         interface = cut(font, interface_range())
 
-    STYLES.write_text(others + INTERFACE + interface, encoding="utf-8")
+    # Written with the same line ends on every system, so only what changed shows as changed.
+    name = SLICE.search(interface).group()
+    STYLES.write_text(others + INTERFACE + interface, encoding="utf-8", newline="\n")
     # The page asks for the interface's slice at once, without waiting to find out it needs it.
     page = PAGE.read_text(encoding="utf-8")
-    PAGE.write_text(SLICE.sub(SLICE.search(interface).group(), page), encoding="utf-8")
+    PAGE.write_text(SLICE.sub(name, page), encoding="utf-8", newline="\n")
+    # The slice this one replaces goes last, so a run that fails leaves the site as it was.
+    for old in set(SLICE.findall(replaced)) - {name}:
+        (OUTPUT / old).unlink(missing_ok=True)
 
 
 if __name__ == "__main__":
