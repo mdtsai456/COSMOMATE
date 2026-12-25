@@ -110,11 +110,14 @@ const { closeDialogOfAnotherCase, confirmDelete, openAssign, openClearHistory, o
   await import("../frontend/js/modals.js");
 const { clearSession, state } = await import("../frontend/js/state.js");
 
+// A message on the page leaves by itself. The tests say when its time has passed. The clock is
+// one for all of them: the page keeps the timer of its last message, and stopping that on a
+// clock set up anew would stop another.
+mock.timers.enable({ apis: ["setTimeout"] });
+
 beforeEach(() => {
   clearSession();
-  // A message on the page leaves by itself. The tests say when its time has passed.
-  mock.timers.reset();
-  mock.timers.enable({ apis: ["setTimeout"] });
+  mock.timers.runAll();
 });
 
 test("a message about the page floats over it, and leaves by itself", () => {
