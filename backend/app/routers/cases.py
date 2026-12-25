@@ -1,32 +1,47 @@
 from __future__ import annotations
 
 import sqlite3
-from typing import Any
 
-from fastapi import APIRouter, HTTPException, status
 
 from app.access import require_case, require_role
-from app.auth import CurrentUser
-from app.cases import keep_done_count, record_change
-from app.db import Database
-from app.schemas import CaseCreateRequest, CaseOut, Id, TaskOut
-from app.tasks import fetch_tasks
+from app.cases import case_json, cases_json, keep_done_count, moods_json, record_change
+from app.notifications import unread_count
+from app.routers import routes
+from app.schemas import CaseCreateRequest
+from app.tasks import tasks_json
+from app.web import HTTPError, Request, to_json
 
-router = APIRouter(prefix="/cases", tags=["cases"])
 
-
-@router.get("", response_model=list[CaseOut])
-def list_cases(user: CurrentUser, conn: Database) -> list[dict[str, Any]]:
+@routes.add("GET", "/cases")
+def list_cases(request: Request) -> str:
     """The cases the user belongs to. An Admin belongs to none."""
-    rows = conn.execute(
-        """
-        SELECT * FROM v_case_details
-        WHERE ? IN (student_id, parent_id, expert_id)
-        ORDER BY case_id DESC
-        """,
-        (user["user_id"],),
+    return cases_json(request.conn, request.user["user_id"])
+
+
+@routes.add("GET", "/session")
+def open_session(request: Request) -> str:
+    """All the page needs to open, in one answer: `case` is shown if the user has it, or the newest."""
+    user, conn = request.user, request.conn
+    mine = [
+        row["case_id"]
+        for row in conn.execute(
+            """
+            SELECT case_id FROM cases
+            WHERE student_id = :id OR parent_id = :id OR expert_id = :id
+            ORDER BY case_id DESC
+            """,
+            {"id": user["user_id"]},
+        )
+    ]
+    asked = request.query().get("case", "")
+    shown = next((case_id for case_id in mine if str(case_id) == asked), mine[0] if mine else None)
+    tasks = tasks_json(conn, user["user_id"], "ta.case_id", shown) if shown else "[]"
+    moods = moods_json(conn, shown) if shown else "[]"
+    return (
+        f'{{"user":{to_json(user)},"cases":{cases_json(conn, user["user_id"])},'
+        f'"unread_count":{unread_count(conn, user["user_id"])},"case_id":{to_json(shown)},'
+        f'"tasks":{tasks},"moods":{moods}}}'
     )
-    return [dict(row) for row in rows]
 
 
 def _require_active_user(
@@ -36,11 +51,13 @@ def _require_active_user(
         "SELECT 1 FROM users WHERE user_id = ? AND role = ? AND is_active = 1", (user_id, role)
     ).fetchone()
     if found is None:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"請選擇一位啟用中的{role_name}")
+        raise HTTPError(400, f"請選擇一位啟用中的{role_name}")
 
 
-@router.post("", response_model=CaseOut, status_code=status.HTTP_201_CREATED)
-def create_case(body: CaseCreateRequest, user: CurrentUser, conn: Database) -> dict[str, Any]:
+@routes.add("POST", "/cases", status=201)
+def create_case(request: Request) -> str:
+    user, conn = request.user, request.conn
+    body = request.read(CaseCreateRequest)
     require_role(user, "Expert", detail="只有專家可以新增 Case")
     _require_active_user(conn, body.student_id, "Student", "學生")
     _require_active_user(conn, body.parent_id, "Parent", "家長")
@@ -54,21 +71,21 @@ def create_case(body: CaseCreateRequest, user: CurrentUser, conn: Database) -> d
             (body.case_name, body.student_id, body.parent_id, user["user_id"]),
         )
     except sqlite3.IntegrityError as exc:
-        raise HTTPException(
-            status.HTTP_409_CONFLICT, "這位學生與家長已經有一個 Case"
-        ) from exc
+        raise HTTPError(409, "這位學生與家長已經有一個 Case") from exc
     conn.commit()
-    return dict(require_case(conn, created.lastrowid, user))
+    return case_json(conn, created.lastrowid)
 
 
-@router.get("/{case_id}/tasks", response_model=list[TaskOut])
-def list_case_tasks(case_id: Id, user: CurrentUser, conn: Database) -> list[dict[str, Any]]:
+@routes.add("GET", "/cases/{case_id}/tasks")
+def list_case_tasks(request: Request, case_id: int) -> str:
+    user, conn = request.user, request.conn
     require_case(conn, case_id, user)
-    return fetch_tasks(conn, user["user_id"], "ta.case_id", case_id)
+    return tasks_json(conn, user["user_id"], "ta.case_id", case_id)
 
 
-@router.delete("/{case_id}/tasks", status_code=status.HTTP_204_NO_CONTENT)
-def clear_case_tasks(case_id: Id, user: CurrentUser, conn: Database) -> None:
+@routes.add("DELETE", "/cases/{case_id}/tasks", status=204)
+def clear_case_tasks(request: Request, case_id: int) -> None:
+    user, conn = request.user, request.conn
     require_case(conn, case_id, user)
     require_role(user, "Expert", detail="只有本案專家可以清空紀錄")
     keep_done_count(conn, "ta.case_id", case_id)

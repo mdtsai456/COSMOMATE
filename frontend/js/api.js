@@ -5,6 +5,14 @@ export function endSession(message = "") {
   window.dispatchEvent(new CustomEvent("session-end", { detail: message }));
 }
 
+/** The answer to what early.js asked for before this script was here. It is good for one use, by the same login. */
+function takeEarly(path) {
+  const { early } = globalThis;
+  if (early?.path !== path || early.token !== state.token) return undefined;
+  delete globalThis.early;
+  return early.answer;
+}
+
 /** Calls the API as the signed-in user. An expired login ends the session. */
 export async function api(path, { method = "GET", body } = {}) {
   const { token } = state;
@@ -12,11 +20,11 @@ export async function api(path, { method = "GET", body } = {}) {
   if (body) headers["Content-Type"] = "application/json";
   if (token) headers.Authorization = `Bearer ${token}`;
 
-  const resp = await fetch(path, { method, headers, body: body && JSON.stringify(body) }).catch(
-    () => {
-      throw new Error("無法連線，請檢查網路後再試一次");
-    }
-  );
+  const asked =
+    takeEarly(path) ?? fetch(path, { method, headers, body: body && JSON.stringify(body) });
+  const resp = await asked.catch(() => {
+    throw new Error("無法連線，請檢查網路後再試一次");
+  });
   if (resp.status === 401 && token && token === state.token) {
     const expired = "登入已失效，請重新登入";
     endSession(expired);

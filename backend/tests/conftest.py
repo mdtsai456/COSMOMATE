@@ -1,18 +1,60 @@
 from __future__ import annotations
 
+import asyncio
+import threading
 from collections.abc import Generator
 from functools import partial
 from contextlib import closing
 from pathlib import Path
 
 import bcrypt
+import httpx
 import pytest
-from fastapi.testclient import TestClient
 
 from app.db import get_connection, init_db
 from app import login_limit
-from app.main import app
+from app.main import App, app
 from app.seed import seed_accounts
+
+
+class TestClient(httpx.Client):
+    """A client of the server itself, which runs in a thread for as long as the client is open."""
+
+    __test__ = False
+
+    def __init__(self, served: App) -> None:
+        super().__init__(timeout=30, follow_redirects=True)
+        self._served = served
+
+    def __enter__(self) -> TestClient:
+        started = threading.Event()
+        failed: list[BaseException] = []
+
+        async def serve() -> None:
+            self._loop, self._leaving = asyncio.get_running_loop(), asyncio.Event()
+            self.base_url = f"http://127.0.0.1:{await self._served.start('127.0.0.1', 0)}"
+            started.set()
+            await self._leaving.wait()
+            await self._served.stop()
+
+        def run() -> None:
+            try:
+                asyncio.run(serve())
+            except BaseException as error:
+                failed.append(error)
+                started.set()
+
+        self._thread = threading.Thread(target=run)
+        self._thread.start()
+        started.wait()
+        if failed:
+            raise failed[0]
+        return super().__enter__()
+
+    def __exit__(self, *raised: object) -> None:
+        super().__exit__(*raised)
+        self._loop.call_soon_threadsafe(self._leaving.set)
+        self._thread.join()
 
 
 @pytest.fixture(autouse=True)

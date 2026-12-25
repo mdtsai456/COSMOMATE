@@ -1,6 +1,8 @@
 import { isDone } from "./progress.js";
 
 const TOKEN_KEY = "pcp_token";
+/** What was loaded last. This browser keeps it as long as it keeps the login. */
+export const KEPT_KEY = "pcp_page";
 
 const signedOut = () => ({
   token: "",
@@ -32,7 +34,10 @@ const signedOut = () => ({
   appEntered: false,
 });
 
-export const state = { ...signedOut(), token: localStorage.getItem(TOKEN_KEY) || "" };
+/** The login this browser holds, which another tab may have changed. */
+export const savedToken = () => localStorage.getItem(TOKEN_KEY) || "";
+
+export const state = { ...signedOut(), token: savedToken() };
 
 export function saveToken(token) {
   state.token = token;
@@ -42,6 +47,8 @@ export function saveToken(token) {
 export function clearSession() {
   Object.assign(state, signedOut());
   localStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(KEPT_KEY);
+  delete globalThis.early;
 }
 
 export function selectedCase() {

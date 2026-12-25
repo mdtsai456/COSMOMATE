@@ -1,4 +1,4 @@
-const PAGES = ["intro", "login", "app"];
+const PAGES = ["stage", "app"];
 
 const marked = (element, name) => `[${name}="${element.getAttribute(name)}"]`;
 
@@ -32,6 +32,9 @@ function typed() {
   return changed.map((field) => [addressOf(field), field.value]).filter(([address]) => address);
 }
 
+/** Whether a form on the page holds something that was typed and not sent. */
+export const hasTyped = () => typed().length > 0;
+
 /**
  * Runs `draw`, which replaces elements, and gives the user back what they had: what was typed
  * into a form and not sent, the keyboard for the element that had it, and for a field of text
@@ -59,5 +62,6 @@ export function keepingInput(draw) {
 /** Replaces the whole page. Each page has its own background, set by a class on the body. */
 export function showPage(page, html) {
   PAGES.forEach((name) => document.body.classList.toggle(`${name}-active`, name === page));
+  document.documentElement?.classList.remove("is-signed-in");
   document.getElementById("app").innerHTML = html;
 }

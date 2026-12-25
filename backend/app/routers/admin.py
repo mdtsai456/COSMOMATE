@@ -1,37 +1,33 @@
 from __future__ import annotations
 
-from typing import Any
-
-from fastapi import APIRouter, Depends
-
 from app.access import require_role
-from app.auth import CurrentUser
-from app.db import Database
-from app.schemas import AdminUserOut, CaseOut, Role
+from app.cases import cases_json
+from app.db import json_columns, json_list
+from app.fields import one_of
+from app.routers import routes
+from app.schemas import ROLES
+from app.web import Request
+
+_USER = json_columns(
+    "u", "user_id", "username", "display_name", "role", "email", "is_active", "created_at"
+)
 
 
-def require_admin(user: CurrentUser) -> None:
-    require_role(user, "Admin", detail="需要管理者權限")
-
-
-router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(require_admin)])
-
-
-@router.get("/users", response_model=list[AdminUserOut])
-def list_all_users(conn: Database, role: Role | None = None) -> list[dict[str, Any]]:
-    rows = conn.execute(
-        """
-        SELECT user_id, username, display_name, role, email, is_active, created_at
-        FROM users
-        WHERE :role IS NULL OR role = :role
-        ORDER BY user_id
-        """,
-        {"role": role},
+@routes.add("GET", "/admin/users")
+def list_all_users(request: Request) -> str:
+    require_role(request.user, "Admin", detail="需要管理者權限")
+    role = request.query().get("role")
+    if role is not None:
+        role = one_of(*ROLES)(role, ["query", "role"])
+    return json_list(
+        request.conn.execute(
+            f"SELECT {_USER} FROM users u WHERE :role IS NULL OR role = :role ORDER BY user_id",
+            {"role": role},
+        )
     )
-    return [dict(row) for row in rows]
 
 
-@router.get("/cases", response_model=list[CaseOut])
-def list_all_cases(conn: Database) -> list[dict[str, Any]]:
-    rows = conn.execute("SELECT * FROM v_case_details ORDER BY case_id DESC")
-    return [dict(row) for row in rows]
+@routes.add("GET", "/admin/cases")
+def list_all_cases(request: Request) -> str:
+    require_role(request.user, "Admin", detail="需要管理者權限")
+    return cases_json(request.conn)

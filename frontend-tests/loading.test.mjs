@@ -1,72 +1,167 @@
 /** How the page and its data are fetched. */
 
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
+import { brotliDecompressSync, gunzipSync } from "node:zlib";
 
-globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+const stored = new Map();
+globalThis.localStorage = {
+  getItem: (key) => stored.get(key) ?? null,
+  setItem: (key, value) => stored.set(key, String(value)),
+  removeItem: (key) => stored.delete(key),
+};
 
 const { api } = await import("../frontend/js/api.js");
 const {
   changeMoods,
   changeTasks,
   keepComments,
+  keepPage,
   loadCases,
   loadNews,
+  loadSession,
+  recallPage,
   refreshThread,
   loadTasks,
   selectCase,
 } = await import("../frontend/js/data.js");
-const { clearSession, closeComments, earnedCount, state } = await import("../frontend/js/state.js");
+const { clearSession, closeComments, earnedCount, saveToken, state } = await import("../frontend/js/state.js");
 
 const frontend = new URL("../frontend/", import.meta.url);
-const backend = new URL("../backend/app/", import.meta.url);
-const read = (path, base = frontend) => readFileSync(new URL(path, base), "utf8");
+const read = (path) => readFileSync(new URL(path, frontend), "utf8");
 
-test("the page announces every module, so none waits to be discovered", () => {
-  const page = read("index.html");
-  const announced = [...page.matchAll(/rel="modulepreload" href="\/js\/([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(announced, readdirSync(new URL("js/", frontend)).sort());
+test("the page is built into one file, whose first screen asks for nothing but pictures", () => {
+  execFileSync(process.execPath, ["tools/build.mjs"], { cwd: new URL("../", import.meta.url) });
+  const page = read("dist/index.html");
+
+  assert.doesNotMatch(page, /<script[^>]+src=|rel="(stylesheet|modulepreload|preload)"/);
+  assert.doesNotMatch(page, /\/\* (early|styles|script) \*\/|<!--/, "every slot is filled");
+  assert.match(page, /id="intro-login"/, "the opening scene needs no script to show");
+  assert.equal(page.match(/<script>/g).length, 2);
+  assert.equal(page.match(/<\/script>/g).length, 2, "no script ends itself early");
+
+  const [folder] = page.match(/img\/[0-9a-f]{8}\//);
+  assert.doesNotMatch(page, /\/img\/(?![0-9a-f]{8}\/)/, "every picture is asked for by its lasting name");
+  assert.deepEqual(readdirSync(new URL(`dist/${folder}`, frontend)), readdirSync(new URL("img/", frontend)));
+  for (const [copy, unpack] of [["br", brotliDecompressSync], ["gz", gunzipSync]]) {
+    assert.equal(unpack(readFileSync(new URL(`dist/index.html.${copy}`, frontend))).toString(), page);
+  }
 });
 
-test("every font slice is compressed, as its name says", () => {
-  const fonts = new URL("fonts/", frontend);
-  const slices = readdirSync(fonts).filter((name) => name.endsWith(".woff2"));
-  const kind = (name) => readFileSync(new URL(name, fonts)).subarray(0, 4).toString("latin1");
-
-  assert.ok(slices.length > 100);
-  assert.deepEqual(slices.filter((name) => kind(name) !== "wOF2"), []);
-});
-
-test("the app's own wording is in the one font slice the page asks for at once", () => {
-  const [, preloaded] = read("index.html").match(/rel="preload" href="\/fonts\/([^"]+)"/);
-  const rule = read("fonts/interface.css");
-  assert.ok(rule.includes(`/fonts/${preloaded}`), "the interface's slice is the one preloaded");
-  assert.ok(existsSync(new URL(`fonts/${preloaded}`, frontend)));
-
-  const held = new Set(rule.match(/unicode-range: ([^;]+)/)[1].split(", "));
-  // A line that is all comment shows nothing, as tools/slice_font.py reads it too.
-  const comment = {
-    py: /^[ \t]*#.*$/gm,
-    js: /^[ \t]*(\/\/|\/\*|\*([ */]|$)).*$/gm,
-    html: /^[ \t]*<!--.*$/gm,
+test("what the page asked for before its script ran is taken once, and only for the same question", async () => {
+  const asked = [];
+  globalThis.fetch = async (path) => {
+    asked.push(path);
+    return new Response(`"asked"`);
   };
-  const wording = (path, base) => read(path, base).replace(comment[path.split(".").at(-1)], "");
-  const shown = [
-    wording("index.html"),
-    wording("app.js"),
-    ...readdirSync(new URL("js/", frontend)).map((name) => wording(`js/${name}`)),
-    ...readdirSync(backend, { recursive: true })
-      .filter((name) => name.endsWith(".py"))
-      .map((name) => wording(name, backend)),
-  ].join("\n");
-  // Latin letters, digits and punctuation are always in it.
-  const missing = new Set(
-    [...shown].filter(
-      (char) => char > "~" && !held.has(`U+${char.codePointAt().toString(16)}`)
-    )
-  );
-  assert.equal([...missing].join(""), "", "wording changed: run `uv run tools/slice_font.py`");
+  const early = (token = state.token) => ({ token, path: "/session?case=1", answer: Promise.resolve(new Response(`"early"`)) });
+
+  globalThis.early = early();
+  assert.equal(await api("/session?case=1"), "early");
+  assert.equal(await api("/session?case=1"), "asked");
+  globalThis.early = early();
+  assert.equal(await api("/session?case=2"), "asked");
+  assert.deepEqual(asked, ["/session?case=1", "/session?case=2"]);
+  globalThis.early = early("someone else's");
+  assert.equal(await api("/session?case=1"), "asked");
+  clearSession();
+  assert.equal(globalThis.early, undefined, "signing out drops it");
+  delete globalThis.early;
+});
+
+const SESSION = {
+  user: { user_id: 1, role: "Parent" },
+  cases: [{ case_id: 7, revision: 3 }],
+  tasks: [{ task_id: 70 }],
+  moods: [],
+  unread_count: 2,
+  case_id: 7,
+};
+
+async function openedAndKept() {
+  clearSession();
+  saveToken("mine");
+  globalThis.fetch = async () => new Response(JSON.stringify(SESSION));
+  assert.equal(await loadSession(7), true);
+  keepPage();
+  Object.assign(state, { user: null, cases: [], tasks: [], selectedCaseId: null, tasksCaseId: null });
+}
+
+test("the page opens with what was kept, and learns whether the server knows better", async () => {
+  await openedAndKept();
+  assert.equal(recallPage(7), true);
+  assert.deepEqual(state.tasks, SESSION.tasks);
+  assert.equal(state.tasksCaseId, 7);
+  assert.equal(state.unreadCount, 2);
+
+  const { user } = state;
+  assert.equal(await loadSession(7), false, "nothing changed, so nothing is drawn again");
+  globalThis.fetch = async () => new Response(JSON.stringify({ ...SESSION, tasks: [] }));
+  assert.equal(await loadSession(7), true);
+  assert.deepEqual(state.tasks, []);
+  assert.equal(state.user, user);
+});
+
+test("what was kept is shown only to its own login, and for its own case", async () => {
+  await openedAndKept();
+  assert.equal(recallPage(8), false);
+  saveToken("someone else's");
+  assert.equal(recallPage(7), false);
+
+  await openedAndKept();
+  clearSession();
+  assert.equal([...stored.keys()].includes("pcp_page"), false, "signing out leaves nothing behind");
+
+  await openedAndKept();
+  recallPage(7);
+  stored.set("pcp_token", "of another tab");
+  stored.delete("pcp_page");
+  keepPage();
+  assert.equal(stored.has("pcp_page"), false, "a tab of the login before writes nothing");
+  clearSession();
+});
+
+test("what was kept is not shown once it is old or its login has ended", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1e12 });
+  const day = 24 * 60 * 60 * 1000;
+  await openedAndKept();
+  t.mock.timers.tick(2 * day);
+  assert.equal(recallPage(7), true);
+  keepPage();
+  t.mock.timers.tick(2 * day);
+  assert.equal(recallPage(7), false, "keeping it again without the server makes it no newer");
+  assert.equal(stored.has("pcp_page"), false);
+
+  await openedAndKept();
+  const token = `x.${btoa(JSON.stringify({ exp: Date.now() / 1000 + 60 }))}.x`;
+  saveToken(token);
+  keepPage();
+  await loadSession(7);
+  keepPage();
+  assert.equal(recallPage(7), true);
+  t.mock.timers.tick(61_000);
+  assert.equal(recallPage(7), false);
+  assert.equal(stored.has("pcp_page"), false);
+  clearSession();
+});
+
+test("what the user did on a recalled page is not undone by the answer that was on its way", async () => {
+  await openedAndKept();
+  recallPage(7);
+  let answer;
+  globalThis.fetch = async (path) => {
+    if (path.startsWith("/session")) return new Promise((resolve) => (answer = resolve));
+    if (path === "/cases") return new Response(JSON.stringify(SESSION.cases));
+    return new Response(JSON.stringify({ count: 2 }));
+  };
+  const loading = loadSession(7);
+  changeTasks(() => [{ task_id: 70, is_done: 1 }]);
+  answer(new Response(JSON.stringify(SESSION)));
+  assert.equal(await loading, false);
+  assert.deepEqual(state.tasks, [{ task_id: 70, is_done: 1 }]);
+  clearSession();
 });
 
 test("tasks that arrive after the user moved to another case are dropped", async () => {

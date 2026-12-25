@@ -40,7 +40,7 @@ function deltaChip(delta, { invert = false, asPct = false } = {}) {
 }
 
 const CHART = { w: 520, h: 168, left: 44, right: 20, top: 14, bottom: 34 };
-const AXIS = "#667085";
+const AXIS = "#5a6a80";
 const PLOT_W = CHART.w - CHART.left - CHART.right;
 const PLOT_H = CHART.h - CHART.top - CHART.bottom;
 
@@ -50,7 +50,7 @@ function chart({ label, ticks, marks, days, xAt }) {
   const grid = ticks
     .map(
       ({ y, text }) => `
-        <line x1="${left}" x2="${w - right}" y1="${y}" y2="${y}" stroke="#edf0f3" />
+        <line x1="${left}" x2="${w - right}" y1="${y}" y2="${y}" stroke="#e6ebf2" />
         <text x="${left - 8}" y="${y + 4}" text-anchor="end" fill="${AXIS}" font-size="11">${text}</text>`
     )
     .join("");
@@ -77,13 +77,13 @@ function ewmaChart(series) {
   const dots = recorded
     .map(
       (d) =>
-        `<circle cx="${d.x}" cy="${d.y}" r="3.2" fill="#fff" stroke="#27c4e8" stroke-width="2"><title>${shortDay(d.key)}：${signed(d.ewma)}</title></circle>`
+        `<circle cx="${d.x}" cy="${d.y}" r="3.2" fill="#fff" stroke="#0e9cc4" stroke-width="2"><title>${shortDay(d.key)}：${signed(d.ewma)}</title></circle>`
     )
     .join("");
   return chart({
     label: "情緒趨勢 EWMA",
     ticks: [-2, -1, 0, 1, 2].map((s) => ({ y: yAt(s), text: s > 0 ? `+${s}` : s })),
-    marks: `<polyline fill="none" stroke="#27c4e8" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" points="${points}" />${dots}`,
+    marks: `<polyline fill="none" stroke="#0e9cc4" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" points="${points}" />${dots}`,
     days: series.map((d) => d.key),
     xAt,
   });
@@ -99,7 +99,7 @@ function taskBars(days) {
     // A day on which nothing was done keeps a line, which a day without tasks has not.
     const height = Math.max(d.pct * PLOT_H, 3);
     return `<rect x="${xAt(i) - barW / 2}" y="${yAt(0) - height}" width="${barW}" height="${height}"
-      rx="${Math.min(4, height / 2)}" fill="#11365c"><title>${shortDay(d.key)}：${percent(d.pct)}</title></rect>`;
+      rx="${Math.min(4, height / 2)}" fill="#1c4f8f"><title>${shortDay(d.key)}：${percent(d.pct)}</title></rect>`;
   });
   return chart({
     label: "任務完成度",
@@ -148,7 +148,7 @@ export function statusSection() {
     <section class="status-section">
       <header class="section-head">
         <div class="status-title">
-          <img src="${levelImage(level)}" alt="" width="52" height="52" />
+          <span class="portrait"><img src="${levelImage(level)}" alt="" width="64" height="64" /></span>
           <div>
             <h2>${escapeHtml(selected.student_name)}的情緒與任務</h2>
             <p>${escapeHtml(caseTitle(selected))}，目前 Level ${level}</p>
@@ -220,12 +220,12 @@ export function statusSection() {
         <article class="card">
           <p class="card-title">情緒波動</p>
           <div class="status-vol">
-            <p>波動程度：<strong>${volatilityLabel(report.volIndex)}</strong></p>
-            <p>波動指數：<strong>${
+            <p>波動程度<strong>${volatilityLabel(report.volIndex)}</strong></p>
+            <p>波動指數<strong>${
               report.volIndex == null ? "—" : report.volIndex.toFixed(2)
             }</strong></p>
-            <p>情緒變化：<strong>↕ ${report.changes} 次</strong></p>
-            <p>情緒恢復：<strong>${percent(report.recovery)}</strong></p>
+            <p>情緒變化<strong>↕ ${report.changes} 次</strong></p>
+            <p>情緒恢復<strong>${percent(report.recovery)}</strong></p>
           </div>
         </article>
       </div>

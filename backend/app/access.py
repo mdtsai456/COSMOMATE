@@ -5,7 +5,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Any
 
-from fastapi import HTTPException, status
+from app.web import HTTPError
 
 
 def _is_member(row: sqlite3.Row, user: dict[str, Any]) -> bool:
@@ -14,14 +14,14 @@ def _is_member(row: sqlite3.Row, user: dict[str, Any]) -> bool:
 
 def require_role(user: dict[str, Any], *roles: str, detail: str) -> None:
     if user["role"] not in roles:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, detail)
+        raise HTTPError(403, detail)
 
 
 def require_case(conn: sqlite3.Connection, case_id: int, user: dict[str, Any]) -> sqlite3.Row:
     """The case, or 404 for anyone who is not its student, parent or expert."""
-    case = conn.execute("SELECT * FROM v_case_details WHERE case_id = ?", (case_id,)).fetchone()
+    case = conn.execute("SELECT * FROM cases WHERE case_id = ?", (case_id,)).fetchone()
     if case is None or not _is_member(case, user):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "找不到這個 Case")
+        raise HTTPError(404, "找不到這個 Case")
     return case
 
 
@@ -39,7 +39,7 @@ def require_task(conn: sqlite3.Connection, task_id: int, user: dict[str, Any]) -
         (task_id,),
     ).fetchone()
     if task is None or not _is_member(task, user):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "找不到這個任務")
+        raise HTTPError(404, "找不到這個任務")
     return task
 
 
@@ -49,7 +49,5 @@ def require_assigned_task(
     """The task, for the person who assigned it."""
     task = require_task(conn, task_id, user)
     if task["assigned_by"] != user["user_id"]:
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN, "只有指派這個任務的人可以修改"
-        )
+        raise HTTPError(403, "只有指派這個任務的人可以修改")
     return task

@@ -239,7 +239,10 @@ def _seed_timeline(
 
 def seed_accounts(conn: sqlite3.Connection) -> list[int]:
     """Create the missing demo users and cases. Returns the ids of the cases created."""
-    password_hash = hash_password(SEED_PASSWORD)
+    known = {row["username"] for row in conn.execute("SELECT username FROM users")}
+    # Hashing is slow on purpose, so a restart that has nobody to add does without.
+    missing = [user for user in DEMO_USERS if user[0] not in known]
+    password_hash = hash_password(SEED_PASSWORD) if missing else ""
     conn.executemany(
         """
         INSERT INTO users (username, display_name, role, email, password_hash)
@@ -248,7 +251,7 @@ def seed_accounts(conn: sqlite3.Connection) -> list[int]:
         """,
         [
             (username, name, role, f"{username}@example.com", password_hash)
-            for username, name, role in DEMO_USERS
+            for username, name, role in missing
         ],
     )
     user_ids = {

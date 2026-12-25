@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import sqlite3
+from typing import Literal
 
-from app.schemas import NotificationType
+type NotificationType = Literal["task_assigned", "task_completed", "task_commented"]
 
 
 def notify_case(
@@ -55,3 +56,9 @@ def hand_on_assignment_news(conn: sqlite3.Connection, task: sqlite3.Row) -> None
         """,
         {"assignment_id": task["assignment_id"], "task_id": task["task_id"]},
     )
+
+
+def unread_count(conn: sqlite3.Connection, user_id: int) -> int:
+    return conn.execute(
+        "SELECT COUNT(*) FROM notifications WHERE user_id = ? AND is_read = 0", (user_id,)
+    ).fetchone()[0]

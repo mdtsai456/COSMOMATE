@@ -57,8 +57,6 @@ const EMPTY = {
   parent: "家長還沒有指派任務",
 };
 
-/** A closed board shows its first task on top of a small pile. */
-const PILE = 3;
 const AVATAR_COUNT = 9;
 
 /** Spreads consecutive tasks over the pictures, and always gives a task the same one. */
@@ -95,7 +93,7 @@ function taskActions(t) {
     </div>`;
 }
 
-/** A task as a card. In a pile it is only looked at, so it has nothing to press. */
+/** A task in its list. In a closed board it is only looked at, so it has nothing to press. */
 function taskRow(t, index, inPile = false) {
   const done = isDone(t);
   const isStudent = state.user.role === "Student";
@@ -165,11 +163,8 @@ function board(name) {
         tasks.map((t, i) => taskRow(t, i)).join("") || `<li class="empty">${EMPTY[name]}</li>`
       }</ul>`
     : `<div class="task-pile" data-action="toggle-board">
-        <ul class="task-list">
-          ${taskRow(tasks[0], 0, true)}
-          ${`<li class="task-row" aria-hidden="true"></li>`.repeat(Math.min(tasks.length, PILE) - 1)}
-        </ul>
-        <p>點一下展開 ${tasks.length} 筆任務</p>
+        <ul class="task-list">${taskRow(tasks[0], 0, true)}</ul>
+        <p>還有 ${tasks.length - 1} 筆</p>
       </div>`;
   return `
     <section class="task-board" data-board="${name}">

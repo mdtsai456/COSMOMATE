@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import re
+import socket
+from base64 import b64encode
 from datetime import date
-from urllib.parse import urljoin
+from hashlib import sha256
 
-from fastapi.testclient import TestClient
+import pytest
 
-from tests.conftest import auth_header, login, primary_case_id
+from tests.conftest import TestClient, auth_header, login, primary_case_id
 
 def test_health(client: TestClient) -> None:
     resp = client.get("/health")
@@ -15,57 +17,75 @@ def test_health(client: TestClient) -> None:
 
 
 def test_every_file_the_page_uses_is_served(client: TestClient) -> None:
-    """Follow the references from the page through its scripts and styles."""
-    reference = re.compile(
-        r"""(?:src|href)(?:=|: )"(/[^"$]*)"|from "(\./[^"]+)"|url\("?([^")]+)"?\)"""
-    )
-    images = [
-        *(f"/img/mood-{mood}.webp" for mood in ("happy", "calm", "okay", "sad", "angry")),
-        *(f"/img/task{number}.webp" for number in range(1, 10)),
-        *(f"/img/level{level}.webp" for level in range(1, 31)),
-    ]
-    seen: dict[str, str] = {}
-    waiting = ["/", *images]
-    while waiting:
-        path = waiting.pop()
-        # /docs is a link to another page, not a file this one is made of.
-        if path in seen or path.startswith("data:") or path == "/docs":
-            continue
+    page = client.get("/")
+    assert page.headers["content-type"] == "text/html; charset=utf-8"
+    # The page names its version of everything else, so it alone must always be asked for.
+    assert page.headers["cache-control"] == "no-cache"
+
+    folder = re.search(r"/img/[0-9a-f]{8}/", page.text)[0]
+    pictures = {
+        *re.findall(r"/img/[\w/-]+\.(?:webp|png)", page.text),
+        *(f"{folder}mood-{mood}.webp" for mood in ("happy", "calm", "okay", "sad", "angry")),
+        *(f"{folder}task{number}.webp" for number in range(1, 10)),
+        *(f"{folder}level{level}.webp" for level in range(1, 31)),
+    }
+    for path in pictures:
         resp = client.get(path)
         assert resp.status_code == 200, path
-        if path.endswith(".woff2"):
-            # A font slice is named after its content, so it never changes.
-            assert "immutable" in resp.headers["cache-control"], path
-        else:
-            # Without this a browser could pair a new page with an old script.
-            assert resp.headers["cache-control"] == "no-cache", path
-        seen[path] = resp.headers["content-type"]
-        if seen[path].startswith("text/"):
-            waiting += [
-                urljoin(path, next(filter(None, found))) for found in reference.findall(resp.text)
-            ]
-
-    assert seen["/app.js"].startswith("text/javascript")
-    assert seen["/js/report.js"].startswith("text/javascript")
-    assert seen["/img/level1.webp"] == "image/webp"
-    fonts = [kind for path, kind in seen.items() if path.startswith("/fonts/swei-gothic-")]
-    assert len(fonts) > 100 and set(fonts) == {"font/woff2"}
+        assert resp.headers["content-type"] == f"image/{path.rsplit('.')[-1]}"
+        assert "immutable" in resp.headers["cache-control"], path
 
 
 def test_the_page_loads_nothing_from_other_sites(client: TestClient) -> None:
     resp = client.get("/")
-    assert "default-src 'self'" in resp.headers["content-security-policy"]
-    assert "//" not in re.sub(r"<!DOCTYPE[^>]*>", "", resp.text)
+    policy = resp.headers["content-security-policy"]
+    assert "default-src 'self'" in policy
+    # Only the scripts the page was built with may run.
+    scripts = re.findall(r"<script>(.*?)</script>", resp.text, re.DOTALL)
+    assert len(scripts) == 2
+    for script in scripts:
+        assert b64encode(sha256(script.encode()).digest()).decode() in policy
+    script_rule = policy.split("script-src")[1].split(";")[0]
+    assert "unsafe" not in script_rule
+    others = set(re.findall(r"(?:https?:)?//[\w.-]+\.\w+", resp.text))
+    assert others <= {"http://www.w3.org"}
 
 
-def test_scripts_are_sent_compressed(client: TestClient) -> None:
-    resp = client.get("/styles.css", headers={"Accept-Encoding": "gzip"})
-    assert resp.headers["content-encoding"] == "gzip"
+@pytest.mark.parametrize(
+    ("accepted", "coding"), [("gzip, deflate, br", "br"), ("gzip", "gzip"), ("identity", None)]
+)
+def test_the_page_is_sent_compressed(
+    client: TestClient, accepted: str, coding: str | None
+) -> None:
+    resp = client.get("/", headers={"Accept-Encoding": accepted})
+    assert resp.headers.get("content-encoding") == coding
+    assert resp.headers["vary"] == "accept-encoding"
 
 
 def test_unchanged_files_are_not_sent_again(client: TestClient) -> None:
-    etag = client.get("/app.js").headers["etag"]
-    assert client.get("/app.js", headers={"If-None-Match": etag}).status_code == 304
+    etag = client.get("/").headers["etag"]
+    again = client.get("/", headers={"If-None-Match": etag})
+    assert again.status_code == 304
+    assert again.content == b""
+
+
+@pytest.mark.parametrize("path", ["/../backend/app/main.py", "/%2e%2e/index.html", "/img/", "/nope", "//etc/hosts", "/img//etc/hosts"])
+def test_nothing_outside_the_site_is_served(client: TestClient, path: str) -> None:
+    # Sent as it is written: httpx would tidy the path before sending it.
+    host, port = client.base_url.host, client.base_url.port
+    with socket.create_connection((host, port), timeout=5) as raw:
+        raw.sendall(f"GET {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n".encode())
+        assert raw.recv(64).startswith(b"HTTP/1.1 404")
+
+
+def test_pictures_are_still_served_by_their_earlier_addresses(client: TestClient) -> None:
+    now = re.search(r"/img/[0-9a-f]{8}/", client.get("/").text)[0]
+    picture = client.get(f"{now}level1.webp").content
+    for path in ("/img/00000000/level1.webp", "/img/level1.webp"):
+        resp = client.get(path)
+        assert resp.content == picture
+        assert resp.headers["cache-control"] == "no-cache"
+    assert client.get("/img/00000000/nope.webp").status_code == 404
 
 
 def test_old_address_redirects_to_the_page(client: TestClient) -> None:

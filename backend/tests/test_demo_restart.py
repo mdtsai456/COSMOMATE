@@ -2,11 +2,10 @@ from contextlib import closing
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
 from app.db import get_connection
 from app.main import app
-from tests.conftest import auth_header, login, primary_case_id
+from tests.conftest import TestClient, auth_header, login, primary_case_id
 
 
 @pytest.fixture(autouse=True)

@@ -13,6 +13,7 @@ import {
 import { bindMoodCard, moodCard } from "./mood-card.js";
 import { keepingInput, showPage } from "./page.js";
 import { enterOverlay, isHere, recordPlace } from "./place.js";
+import { moonPhase } from "./moon.js";
 import { completion, studentLevel, TASKS_PER_LEVEL, tasksToNextLevel } from "./progress.js";
 import {
   caseTitle,
@@ -125,13 +126,9 @@ export function renderApp() {
   const hasCase = Boolean(selectedCase());
   keepingInput(() => {
     showPage("app", `
-      <div class="dash${hasCase ? "" : " dash--solo"}${state.appEntered ? "" : " fade-in"}"
-        data-role="${state.user.role}">
-        ${hasCase ? sidebar(stats) : ""}
-        <div class="dash-main">
-          ${topBar()}
-          <main class="dash-body">${hasCase ? currentView(stats) : noCase()}</main>
-        </div>
+      <div class="dash${state.appEntered ? "" : " fade-in"}" data-role="${state.user.role}">
+        ${topBar(hasCase ? navigation(stats) : "")}
+        <main class="dash-body">${hasCase ? currentView(stats) : noCase()}</main>
       </div>
       <div class="notif-panel" id="notif-panel" tabindex="-1"${listed ? "" : " hidden"}>
         <div class="notif-head">
@@ -174,15 +171,12 @@ function currentView(stats) {
       return statusSection();
     case "history":
       return taskSection(stats);
-    default:
-      return `
-        ${state.user.role === "Student" ? levelCard(earnedCount()) : ""}
-        <section class="dash-stats" aria-label="總覽">
-          ${progressCard(stats)}
-          ${calendarCard()}
-          ${moodCard()}
-        </section>
-        ${taskSection(stats)}`;
+    default: {
+      // In the order they are read: a student notes the day's mood first, the others see to the tasks.
+      const parts = [taskSection(stats), calendarCard(), moodCard()];
+      if (state.user.role === "Student") parts.unshift(parts.pop());
+      return `${hero(stats)}<div class="overview">${parts.join("")}</div>`;
+    }
   }
 }
 
@@ -197,7 +191,7 @@ function noCase() {
     </section>`;
 }
 
-function sidebar(stats) {
+function navigation(stats) {
   const buttons = VIEWS_BY_ROLE[state.user.role].map((id) => {
     const view = VIEWS[id];
     const count = view.count?.(stats);
@@ -213,10 +207,11 @@ function sidebar(stats) {
   return `<nav class="dash-nav" aria-label="檢視">${buttons.join("")}</nav>`;
 }
 
-function topBar() {
+function topBar(navigation) {
   return `
     <header class="dash-top">
-      <img class="dash-logo" src="/img/logo.webp" alt="COSMOMATE" width="158" height="28" />
+      <svg class="logo" role="img" aria-label="COSMOMATE"><use href="#logo" /></svg>
+      ${navigation}
       ${casePicker()}
       <div class="dash-user">
         <span class="dash-user-name">${escapeHtml(state.user.display_name)}</span>
@@ -308,7 +303,8 @@ async function fillNotifications() {
   }
 }
 
-function levelCard(done) {
+/** The student's level, on their own page. */
+function levelLine(done) {
   const level = studentLevel(done);
   const left = tasksToNextLevel(done);
   const earned = left == null ? TASKS_PER_LEVEL : TASKS_PER_LEVEL - left;
@@ -317,8 +313,8 @@ function levelCard(done) {
     (_, i) => `<span${i < earned ? ' class="is-earned"' : ""}></span>`
   );
   return `
-    <section class="level-card" aria-label="目前等級">
-      <img src="${levelImage(level)}" alt="" width="84" height="84" />
+    <section class="level" aria-label="目前等級">
+      <span class="portrait"><img src="${levelImage(level)}" alt="" width="72" height="72" /></span>
       <div>
         <h2>Level ${level}</h2>
         <p>${left == null ? "已經升到最高等級" : `再完成 ${left} 個任務就升上 Level ${level + 1}`}</p>
@@ -327,26 +323,39 @@ function levelCard(done) {
     </section>`;
 }
 
-function progressCard({ total, due, done, pct }) {
-  const none = total ? "還沒有到期的任務" : "還沒有任務";
-  return `
-    <article class="card progress-card">
-      <h3 class="card-title">任務完成度</h3>
-      <p class="progress-value">${pct}<small>%</small></p>
-      <p class="progress-sub">${due ? `到今天為止 ${due} 個任務，完成了 ${done} 個` : none}</p>
-      <div class="progress-bar" role="progressbar" aria-label="任務完成度"
-        aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}">
-        <span style="width:${pct}%"></span>
-      </div>
-    </article>`;
+/** What is left to do, in words a person would say. */
+function headline({ total, open, later }) {
+  const isStudent = state.user.role === "Student";
+  if (!total) return isStudent ? "目前沒有任務" : "還沒有任務";
+  if (open) {
+    const who = isStudent ? "" : escapeHtml(selectedCase().student_name);
+    return `${who}<span>還有 ${open} 個任務${isStudent ? "等你" : "待"}完成</span>`;
+  }
+  return later ? "到今天為止的任務都完成了" : "任務全部完成了";
 }
 
+/** The night above the day's work: the moon is as full as the tasks are done. */
+function hero(stats) {
+  const { total, due, done, pct } = stats;
+  const none = total ? "還沒有到期的任務" : "還沒有任務";
+  return `
+    <section class="hero" aria-label="總覽">
+      <div class="sky" aria-hidden="true"></div>
+      <div class="hero-words">
+        <h1>${headline(stats)}</h1>
+        <p>${due ? `到今天為止 ${due} 個任務，完成了 ${done} 個` : none}</p>
+        ${state.user.role === "Student" ? levelLine(earnedCount()) : ""}
+      </div>
+      <div class="hero-moon" role="progressbar" aria-label="任務完成度"
+        aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}">
+        <p>${pct}<small>%</small><span>任務完成度</span></p>
+        ${moonPhase(pct / 100)}
+      </div>
+    </section>`;
+}
+
+/** For those who follow a case. A student reads it as the headline of the page. */
 function taskSummary({ total, done, open, later }) {
-  if (state.user.role === "Student") {
-    if (!total) return "目前沒有任務";
-    if (open) return `還有 ${open} 個任務等你完成`;
-    return later ? "到今天為止的任務都完成了" : "任務全部完成了";
-  }
   const name = escapeHtml(caseTitle(selectedCase()));
   return state.view === "history"
     ? `${name}：共 ${total} 筆，依指派人分組`
@@ -359,7 +368,7 @@ function taskSection(stats) {
       <header class="section-head">
         <div>
           <h2 id="tasks-title" tabindex="-1">${VIEWS[state.view].label}</h2>
-          <p>${taskSummary(stats)}</p>
+          ${state.user.role === "Student" ? "" : `<p>${taskSummary(stats)}</p>`}
         </div>
         <div class="section-actions">${taskSectionButtons()}</div>
       </header>

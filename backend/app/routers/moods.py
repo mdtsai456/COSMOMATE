@@ -1,53 +1,43 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
-from typing import Any
 
-from fastapi import APIRouter, HTTPException, status
 
 from app import taiwan
 from app.access import require_case, require_role
-from app.auth import CurrentUser
-from app.cases import record_change
-from app.db import Database
-from app.schemas import Id, MoodJournalOut, MoodUpsertRequest
-
-router = APIRouter(prefix="/cases", tags=["moods"])
+from app.cases import mood_json, moods_json, record_change
+from app.routers import routes
+from app.schemas import MoodUpsertRequest
+from app.web import HTTPError, Request
 
 
 def _parse_entry_date(value: str) -> date:
     try:
         parsed = date.fromisoformat(value)
     except ValueError as exc:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, "日期格式必須是 YYYY-MM-DD"
-        ) from exc
+        raise HTTPError(422, "日期格式必須是 YYYY-MM-DD") from exc
     today = taiwan.today()
     if parsed > today:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "不能寫未來的心情札記")
+        raise HTTPError(400, "不能寫未來的心情札記")
     if parsed < today - timedelta(days=366):
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "這一天太久以前，無法再記錄")
+        raise HTTPError(400, "這一天太久以前，無法再記錄")
     return parsed
 
 
-@router.get("/{case_id}/moods", response_model=list[MoodJournalOut])
-def list_moods(case_id: Id, user: CurrentUser, conn: Database) -> list[dict[str, Any]]:
-    require_case(conn, case_id, user)
-    rows = conn.execute(
-        "SELECT * FROM mood_journals WHERE case_id = ? ORDER BY entry_date DESC LIMIT 60",
-        (case_id,),
-    )
-    return [dict(row) for row in rows]
+@routes.add("GET", "/cases/{case_id}/moods")
+def list_moods(request: Request, case_id: int) -> str:
+    require_case(request.conn, case_id, request.user)
+    return moods_json(request.conn, case_id)
 
 
-@router.put("/{case_id}/moods", response_model=MoodJournalOut)
-def upsert_mood(
-    case_id: Id, body: MoodUpsertRequest, user: CurrentUser, conn: Database
-) -> dict[str, Any]:
+@routes.add("PUT", "/cases/{case_id}/moods")
+def upsert_mood(request: Request, case_id: int) -> str:
+    user, conn = request.user, request.conn
+    body = request.read(MoodUpsertRequest)
     entry_date = _parse_entry_date(body.entry_date)
     require_case(conn, case_id, user)
     require_role(user, "Student", detail="只有本案學生可以寫心情札記")
-    saved = conn.execute(
+    conn.execute(
         """
         INSERT INTO mood_journals (case_id, student_id, entry_date, mood, note)
         VALUES (?, ?, ?, ?, ?)
@@ -55,10 +45,9 @@ def upsert_mood(
             mood = excluded.mood,
             note = excluded.note,
             updated_at = CURRENT_TIMESTAMP
-        RETURNING *
         """,
         (case_id, user["user_id"], entry_date.isoformat(), body.mood, body.note),
-    ).fetchone()
+    )
     record_change(conn, case_id)
     conn.commit()
-    return dict(saved)
+    return mood_json(conn, case_id, entry_date.isoformat())
