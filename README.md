@@ -37,26 +37,43 @@ Login (JWT)
 - 截止時間沒有時區時視為台灣時間，只有日期時視為當天 18:00。無法辨識日期的截止時間不會產生提醒。
 - 學生沒有提醒時回 200 與空陣列；學生不存在或已停用時回 404。
 
+## 帳號
+
+帳號由伺服器的命令列管理，沒有對應的網頁。密碼在提示後輸入，不會留在指令紀錄裡：
+
+```powershell
+uv run python -m app.accounts add student010 Student "學生 J"
+uv run python -m app.accounts password student010
+uv run python -m app.accounts disable student010
+```
+
+正式服務的容器沒有 `uv`，請以 `railway ssh` 進入後直接執行 `python -m app.accounts …`。
+
+示範帳號的密碼公開在這份文件裡，所以只有設定環境變數 `DEMO_DATA=1` 時才會建立。先前已經建立過的示範帳號不會自動消失，正式使用前請逐一更換密碼或停用。
+
+同一個帳號五分鐘內最多嘗試登入十次，超過時回 429；登入成功後重新計算。
+
 ## 本機啟動
 
 需先安裝 [uv](https://docs.astral.sh/uv/)，它會依 `uv.lock` 建立專案虛擬環境：
 
 ```powershell
 cd backend
+$env:DEMO_DATA = "1"   # macOS／Linux：export DEMO_DATA=1
 uv run uvicorn app.main:app --reload
 ```
 
 開啟前端：http://127.0.0.1:8000/（同一網址：CosmoMate 開場 → 登入 → 儀表板）  
 API 文件：http://127.0.0.1:8000/docs
 
-本機預設使用 `backend/data/app.db`。啟動時會套用 `backend/app/schema.sql` 並補上缺少的示範帳號與 Case。可用環境變數 `DATABASE_PATH` 指定資料庫路徑。
+本機預設使用 `backend/data/app.db`。啟動時會套用 `backend/app/schema.sql`，既有的資料庫先依 `backend/app/migrations.py` 逐步更新；設定了 `DEMO_DATA=1` 時再補上缺少的示範帳號與 Case。可用環境變數 `DATABASE_PATH` 指定資料庫路徑。
 
 ## 前端
 
 `frontend/` 為純 HTML／CSS／JS（原生 ES modules，不需建置），由 FastAPI 同源提供：
 - `index.html`：以 `modulepreload` 列出 `js/` 內每個模組，瀏覽器會一次平行下載；新增或移除模組時要同步這份清單（前端測試會檢查）。同時預先載入介面用字的那一份字型
 - `app.js`：進入點，決定顯示開場、登入或儀表板
-- `js/state.js`、`js/api.js`、`js/data.js`：畫面狀態、API 呼叫、資料載入。完成、編輯、指派之後，畫面直接採用伺服器回傳的任務，不重新下載整份清單
+- `js/state.js`、`js/api.js`、`js/data.js`：畫面狀態、API 呼叫、資料載入。完成、編輯、指派之後，畫面直接採用伺服器回傳的任務。每個 Case 有一個 `revision`，任務、留言或心情每變更一次就加一；畫面每 8 秒比對一次，有變才重新載入
 - `js/page.js`：換掉整頁內容，並在重畫之後把鍵盤焦點和表單裡還沒送出的文字還給使用者
 - `js/place.js`：把目前的檢視與 Case 記在瀏覽器歷史中，讓返回鍵回到上一個畫面，並記住上次看的 Case
 - `js/undo.js`：學生按下「完成」後，在畫面下方顯示幾秒可「復原」的提示
@@ -88,6 +105,8 @@ uv run tools/slice_font.py --all
 
 ## Seed 帳號
 
+設定 `DEMO_DATA=1` 時建立，僅供示範與開發。
+
 | username | role | password |
 |----------|------|----------|
 | admin001 | Admin | password123 |
@@ -109,7 +128,7 @@ uv run tools/slice_font.py --all
 | GET | `/users?role=Student\|Parent` | **Expert／Admin** 列出可綁定的使用者 |
 | GET | `/cases/{id}/moods` | Case 心情札記列表（Student／Parent／Expert） |
 | PUT | `/cases/{id}/moods` | **僅本案 Student** 寫入／更新當天心情（emoji + 短話） |
-| POST | `/cases/{id}/assignments` | Parent／Expert 派發（Contract = Assign）；會通知 Student 與對方成人 |
+| POST | `/cases/{id}/assignments` | Parent／Expert 派發（Contract = Assign）；會通知 Student 與對方成人，一次派發只通知一則 |
 | PATCH | `/tasks/{id}` | **僅當初指派人**更新未完成任務 |
 | DELETE | `/tasks/{id}` | **僅當初指派人**刪除任務 |
 | POST | `/tasks/{id}/complete` | Student 標記完成；會通知 Expert 與 Parent |

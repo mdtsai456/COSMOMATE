@@ -1,5 +1,5 @@
 import { api, setError, submitOnce } from "./api.js";
-import { changeTasks, recountUnread, selectCase } from "./data.js";
+import { changeTasks, loadNews, selectCase } from "./data.js";
 import { todayKey } from "./dates.js";
 import { escapeHtml } from "./html.js";
 import { enterOverlay } from "./place.js";
@@ -84,7 +84,7 @@ export function openClearHistory(onSaved) {
   const caseId = state.selectedCaseId;
   confirmDelete({
     title: "清空這個 Case 的紀錄？",
-    body: `專家與家長指派的 ${state.tasks.length} 筆任務和它們的留言都會刪除，無法復原。`,
+    body: `專家與家長指派的 ${state.tasks.length} 筆任務和它們的留言都會刪除，無法復原。學生的等級會保留。`,
     action: "全部刪除",
     run: async (close) => {
       await api(`/cases/${caseId}/tasks`, { method: "DELETE" });
@@ -92,7 +92,8 @@ export function openClearHistory(onSaved) {
       if (caseId !== state.selectedCaseId) return close();
       closeComments();
       changeTasks(() => []);
-      await recountUnread();
+      // Notifications went with the tasks, and the case now keeps what the student earned.
+      await loadNews().catch(() => {});
       close();
       onSaved();
     },
@@ -114,7 +115,7 @@ export async function openNewCase(onSaved) {
     <p>綁定一位 Student 與一位 Parent，由你擔任本案的 Expert。</p>
     <form class="form">
       <label>Case 名稱（選填）
-        <input name="case_name" placeholder="例如：Case-S004" />
+        <input name="case_name" maxlength="100" placeholder="例如：Case-S004" />
       </label>
       <label>Student
         <select name="student_id" required><option value="">載入中…</option></select>
@@ -181,10 +182,10 @@ export function openAssign(label, onSaved) {
     <h2 id="modal-title">${label}：新增任務</h2>
     <form class="form">
       <label>標題
-        <input name="title" required placeholder="例如：專注力訓練" />
+        <input name="title" required maxlength="200" placeholder="例如：專注力訓練" />
       </label>
       <label>內容（選填）
-        <textarea name="content" rows="3" placeholder="要做什麼、怎麼算完成"></textarea>
+        <textarea name="content" rows="3" maxlength="2000" placeholder="要做什麼、怎麼算完成"></textarea>
       </label>
       <label class="check">
         <input type="checkbox" name="recurring" />

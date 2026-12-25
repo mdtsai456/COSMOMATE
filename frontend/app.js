@@ -56,12 +56,12 @@ function showNews(arrived) {
   }
 }
 
-/** Asked every few seconds, and with `afterAbsence` when the tab is looked at again. */
-async function catchUp(afterAbsence = false) {
+/** Asked every few seconds, and when the tab is looked at again. */
+async function catchUp() {
   const { user } = state;
   if (document.hidden || !user) return;
   try {
-    const arrived = await loadNews(afterAbsence);
+    const arrived = await loadNews();
     // The answer is for whoever asked. Someone else may be signed in by now.
     if (state.user === user) showNews(arrived);
   } catch {
@@ -71,7 +71,7 @@ async function catchUp(afterAbsence = false) {
 }
 
 /** A tab that was in the background shows what happened meanwhile as soon as it is looked at. */
-document.addEventListener("visibilitychange", () => catchUp(true));
+document.addEventListener("visibilitychange", catchUp);
 
 /** Signing out and an expired login both end here. */
 window.addEventListener("session-end", (e) => {

@@ -12,16 +12,11 @@ const {
   changeTasks,
   keepComments,
   loadCases,
-  loadDueTasks,
   loadNews,
-  loadSession,
   loadTasks,
-  readAllNotifications,
-  recountUnread,
-  refreshUnread,
   selectCase,
 } = await import("../frontend/js/data.js");
-const { clearSession, closeComments, state } = await import("../frontend/js/state.js");
+const { clearSession, closeComments, earnedCount, state } = await import("../frontend/js/state.js");
 
 const frontend = new URL("../frontend/", import.meta.url);
 const backend = new URL("../backend/app/", import.meta.url);
@@ -204,164 +199,126 @@ test("so is a list of moods asked for before one was saved here", async () => {
   assert.deepEqual(state.moods, [{ entry_date: "2026-12-25", mood: "calm" }]);
 });
 
-test("a notification that was taken back is news, like one that arrived", async () => {
-  const counts = [2, 1, 1];
-  globalThis.fetch = async () => new Response(JSON.stringify({ count: counts.shift() }));
-
-  state.unreadCount = 0;
-  assert.equal(await refreshUnread(), true);
-  assert.equal(await refreshUnread(), true);
-  assert.equal(await refreshUnread(), false);
-  assert.equal(state.unreadCount, 1);
-});
-
 /**
- * A server with one case. `asked` lists what it was asked for, in order. The count is answered
- * when `letCountGo` is called, if `holdCount` is set; the tasks fail while `down` is set.
+ * A server with one case at `revision`, whose lists fail while `down` is set. `asked` lists what
+ * it was asked for, in order.
  */
-function server({ count, tasks = [], holdCount = false }) {
-  const there = { asked: [], count, tasks, down: false, letCountGo: () => {} };
-  globalThis.fetch = (path) => {
+function server(there) {
+  Object.assign(there, { asked: [], down: false });
+  globalThis.fetch = async (path) => {
     const what = path.split("/").at(-1);
     there.asked.push(what);
-    if (what === "unread-count") {
-      const answer = () => new Response(JSON.stringify({ count: there.count }));
-      if (!holdCount) return Promise.resolve(answer());
-      return new Promise((resolve) => (there.letCountGo = () => resolve(answer())));
-    }
-    if (there.down) return Promise.reject(new TypeError("Failed to fetch"));
-    return Promise.resolve(new Response(JSON.stringify(what === "tasks" ? there.tasks : [])));
+    const answers = {
+      "unread-count": { count: there.count ?? 0 },
+      cases: there.cases ?? [{ case_id: 1, revision: there.revision }],
+      tasks: there.tasks ?? [],
+      moods: there.moods ?? [],
+      comments: there.comments,
+    };
+    if (there.down && ["tasks", "moods"].includes(what)) throw new TypeError("Failed to fetch");
+    return new Response(JSON.stringify(answers[what]));
   };
   return there;
 }
 
-test("the tasks are asked for only when the notifications changed", async () => {
-  const there = server({ count: 2, tasks: [{ task_id: 7 }] });
-  Object.assign(state, { selectedCaseId: 1, unreadCount: 2, tasks: [] });
+/** The page shows case 1 as it was at revision 4. */
+function atRevision4() {
+  clearSession();
+  const here = { selectedCaseId: 1, tasksCaseId: 1, cases: [{ case_id: 1, revision: 4 }] };
+  Object.assign(state, here);
+}
+
+test("the tasks are asked for only when their case changed", async () => {
+  atRevision4();
+  const there = server({ revision: 4, count: 2, tasks: [{ task_id: 7 }], moods: [{ mood: "sad" }] });
 
   assert.equal(await loadNews(), false);
-  assert.deepEqual(there.asked, ["unread-count"]);
+  assert.deepEqual(there.asked, ["cases", "unread-count"]);
+  assert.equal(state.unreadCount, 2, "the count is taken all the same");
 
-  there.count = 3;
+  there.revision = 5;
   assert.equal(await loadNews(), true);
-  assert.deepEqual(there.asked.slice(1), ["unread-count", "tasks", "moods"]);
+  assert.deepEqual(there.asked.slice(2), ["cases", "unread-count", "tasks", "moods"]);
   assert.deepEqual(state.tasks, [{ task_id: 7 }]);
+  assert.deepEqual(state.moods, [{ mood: "sad" }]);
+  assert.equal(await loadNews(), false);
 });
 
-test("after an absence the tasks are asked for at once with the count", async () => {
-  const there = server({ count: 2, tasks: [{ task_id: 7 }], holdCount: true });
-  Object.assign(state, { selectedCaseId: 1, unreadCount: 2, tasks: [] });
+test("a change to another case does not load the tasks of this one", async () => {
+  atRevision4();
+  const there = server({ cases: [{ case_id: 2, revision: 0 }, { case_id: 1, revision: 4 }] });
 
-  const news = loadNews(true);
-  assert.deepEqual(there.asked, ["unread-count", "tasks", "moods"], "all before any answer");
-  there.letCountGo();
-
-  assert.equal(await news, true, "the page is drawn again though the count is the same");
-  assert.deepEqual(state.tasks, [{ task_id: 7 }]);
+  assert.equal(await loadNews(), true, "the page lists the new case");
+  assert.deepEqual(there.asked, ["cases", "unread-count"]);
+  assert.equal(state.cases.length, 2);
 });
 
-test("tasks that could not be loaded are asked for again the next time", async () => {
-  const there = server({ count: 3, tasks: [{ task_id: 7 }] });
-  Object.assign(state, { selectedCaseId: 1, unreadCount: 2, tasks: [] });
+test("a change that could not be loaded is found again the next time", async () => {
+  atRevision4();
+  const there = server({ revision: 5, tasks: [{ task_id: 7 }] });
 
   there.down = true;
   await assert.rejects(loadNews(), /無法連線/);
-  assert.equal(state.unreadCount, 3, "the count is already known");
-
-  // By now the count is no news, but the tasks it announced are still missing.
-  there.down = false;
-  assert.equal(await loadNews(), true);
-  assert.deepEqual(state.tasks, [{ task_id: 7 }]);
-
-  there.asked.length = 0;
-  assert.equal(await loadNews(), false);
-  assert.deepEqual(there.asked, ["unread-count"], "nothing is owed any more");
-});
-
-test("after everything was marked read, the tasks are owed whatever the count says", async () => {
-  // A notification that arrived just before was read with the rest: the count is 0 either way.
-  const there = server({ count: 0, tasks: [{ task_id: 7 }] });
-  Object.assign(state, { selectedCaseId: 1, unreadCount: 2, tasks: [] });
-
-  await readAllNotifications();
-  await refreshUnread();
-  assert.deepEqual(there.asked, ["read", "unread-count"]);
-
-  assert.equal(await loadNews(), true);
-  assert.deepEqual(state.tasks, [{ task_id: 7 }]);
-});
-
-test("tasks that come to be owed while a count is on its way stay owed", async () => {
-  const there = server({ count: 0, tasks: [{ task_id: 7 }], holdCount: true });
-  Object.assign(state, { selectedCaseId: 1, unreadCount: 0, tasks: [] });
-
-  // A poll asks for the count. Before the answer, everything is marked read.
-  const poll = loadNews();
-  await readAllNotifications();
-  there.letCountGo();
-  assert.equal(await poll, false, "the count is the same");
-
-  const next = loadNews();
-  there.letCountGo();
-  assert.equal(await next, true);
-  assert.deepEqual(state.tasks, [{ task_id: 7 }]);
-});
-
-test("tasks that could not be loaded after a change here are owed to the next news", async () => {
-  // Deleting a task took a notification with it, and someone else added a task meanwhile.
-  const there = server({ count: 1, tasks: [{ task_id: 7 }] });
-  Object.assign(state, { selectedCaseId: 1, unreadCount: 2, tasks: [] });
-
-  there.down = true;
-  await recountUnread();
-  assert.deepEqual(state.tasks, [], "the page stays as the change left it");
-
   there.down = false;
   assert.equal(await loadNews(), true);
   assert.deepEqual(state.tasks, [{ task_id: 7 }]);
 });
 
-test("tasks that could not be loaded after the server refused are owed as well", async () => {
-  const there = server({ count: 2, tasks: [{ task_id: 7 }] });
-  Object.assign(state, { selectedCaseId: 1, unreadCount: 2, tasks: [] });
+test("a first case shows up by itself", async () => {
+  clearSession();
+  server({ revision: 0, tasks: [{ task_id: 7 }] });
 
-  there.down = true;
-  await assert.rejects(loadDueTasks(), /無法連線/);
-
-  // The count says nothing new, and still the tasks are asked for.
-  there.down = false;
   assert.equal(await loadNews(), true);
+  assert.equal(state.selectedCaseId, 1);
   assert.deepEqual(state.tasks, [{ task_id: 7 }]);
 });
 
-test("a count that arrives after the user signed out is nobody's news", async () => {
-  const there = server({ count: 3, holdCount: true });
-  Object.assign(state, { token: "theirs", selectedCaseId: 1, unreadCount: 1 });
+test("a case created while the list was on its way stays listed", async () => {
+  atRevision4();
+  server({ revision: 5 });
+
+  const news = loadNews();
+  state.cases = [{ case_id: 9, revision: 0 }, ...state.cases];
+  await news;
+  assert.deepEqual(state.cases.map((c) => c.case_id), [9, 1]);
+});
+
+test("new comments come into the thread that is open", async () => {
+  const thread = [{ comment_id: 1, replies: [{ comment_id: 2, replies: [] }] }];
+  atRevision4();
+  Object.assign(state, { commentWantedId: 7, commentTaskId: 7, comments: [], replyingToId: null });
+  const task = { task_id: 7, comment_count: 2, unread_comment_count: 2 };
+  const there = server({ revision: 5, tasks: [task], comments: thread });
+
+  await loadNews();
+  assert.deepEqual(state.comments, thread);
+  assert.equal(state.tasks[0].unread_comment_count, 0);
+
+  // Another change leaves the thread as it is: it has the comments already.
+  Object.assign(there, { revision: 6, asked: [] });
+  await loadNews();
+  assert.equal(there.asked.includes("comments"), false);
+});
+
+test("news that arrives after the user signed out is nobody's", async () => {
+  atRevision4();
+  state.token = "theirs";
+  const there = server({ revision: 5, count: 3 });
 
   const news = loadNews();
   clearSession();
-  there.letCountGo();
 
   assert.equal(await news, false);
   assert.equal(state.unreadCount, 0);
-  assert.deepEqual(there.asked, ["unread-count"]);
+  assert.deepEqual(state.cases, []);
+  assert.deepEqual(there.asked, ["cases", "unread-count"]);
 });
 
-test("what one session still owed is not loaded for the next", async () => {
-  const there = server({ count: 3 });
-  Object.assign(state, { selectedCaseId: 1, unreadCount: 2 });
-  there.down = true;
-  await assert.rejects(loadNews());
-
-  // Someone else signs in, and is given everything.
-  clearSession();
-  there.down = false;
-  await loadSession(null);
-  there.asked.length = 0;
-
-  assert.equal(await loadNews(), false);
-  assert.deepEqual(there.asked, ["unread-count"]);
-  clearSession();
+test("finished tasks that were deleted still count towards the level", () => {
+  atRevision4();
+  state.cases[0].removed_done_count = 4;
+  state.tasks = [{ is_done: 1 }, { is_done: 0 }];
+  assert.equal(earnedCount(), 5);
 });
 
 test("a refusal carries the server's status with its words", async () => {

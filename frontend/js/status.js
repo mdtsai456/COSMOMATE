@@ -4,7 +4,7 @@ import { escapeHtml } from "./html.js";
 import { moodImage } from "./moods.js";
 import { completion, studentLevel } from "./progress.js";
 import { buildReport } from "./report.js";
-import { caseTitle, selectedCase, state } from "./state.js";
+import { caseTitle, earnedCount, selectedCase, state } from "./state.js";
 
 const percent = (n) => (n == null ? "—" : `${Math.round(n * 100)}%`);
 
@@ -120,6 +120,7 @@ export function statusSection() {
     today: todayKey(),
   });
   const stats = completion(state.tasks);
+  const level = studentLevel(earnedCount());
   const trend = trendLabel(report.trend);
   const rangeOpts = [7, 14, 30]
     .map(
@@ -147,10 +148,10 @@ export function statusSection() {
     <section class="status-section">
       <header class="section-head">
         <div class="status-title">
-          <img src="${levelImage(studentLevel(stats.done))}" alt="" width="52" height="52" />
+          <img src="${levelImage(level)}" alt="" width="52" height="52" />
           <div>
             <h2>${escapeHtml(selected.student_name)}的情緒與任務</h2>
-            <p>${escapeHtml(caseTitle(selected))}，目前 Level ${studentLevel(stats.done)}</p>
+            <p>${escapeHtml(caseTitle(selected))}，目前 Level ${level}</p>
           </div>
         </div>
         <select class="select" id="status-range" aria-label="統計區間">${rangeOpts}</select>

@@ -5,10 +5,12 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, status
 
+from app import taiwan
 from app.access import require_case, require_role
 from app.auth import CurrentUser
+from app.cases import record_change
 from app.db import Database
-from app.schemas import MoodJournalOut, MoodUpsertRequest
+from app.schemas import Id, MoodJournalOut, MoodUpsertRequest
 
 router = APIRouter(prefix="/cases", tags=["moods"])
 
@@ -20,9 +22,8 @@ def _parse_entry_date(value: str) -> date:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "日期格式必須是 YYYY-MM-DD"
         ) from exc
-    today = date.today()
-    # The student's local date can be a day ahead of the server's.
-    if parsed > today + timedelta(days=1):
+    today = taiwan.today()
+    if parsed > today:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "不能寫未來的心情札記")
     if parsed < today - timedelta(days=366):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "這一天太久以前，無法再記錄")
@@ -30,7 +31,7 @@ def _parse_entry_date(value: str) -> date:
 
 
 @router.get("/{case_id}/moods", response_model=list[MoodJournalOut])
-def list_moods(case_id: int, user: CurrentUser, conn: Database) -> list[dict[str, Any]]:
+def list_moods(case_id: Id, user: CurrentUser, conn: Database) -> list[dict[str, Any]]:
     require_case(conn, case_id, user)
     rows = conn.execute(
         "SELECT * FROM mood_journals WHERE case_id = ? ORDER BY entry_date DESC LIMIT 60",
@@ -41,7 +42,7 @@ def list_moods(case_id: int, user: CurrentUser, conn: Database) -> list[dict[str
 
 @router.put("/{case_id}/moods", response_model=MoodJournalOut)
 def upsert_mood(
-    case_id: int, body: MoodUpsertRequest, user: CurrentUser, conn: Database
+    case_id: Id, body: MoodUpsertRequest, user: CurrentUser, conn: Database
 ) -> dict[str, Any]:
     entry_date = _parse_entry_date(body.entry_date)
     require_case(conn, case_id, user)
@@ -58,5 +59,6 @@ def upsert_mood(
         """,
         (case_id, user["user_id"], entry_date.isoformat(), body.mood, body.note),
     ).fetchone()
+    record_change(conn, case_id)
     conn.commit()
     return dict(saved)

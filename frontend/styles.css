@@ -1512,12 +1512,19 @@ body.login-active {
   font-size: 1.05rem;
 }
 
-.task-board-head h3 span {
+.task-board-head h3 :is(span, em) {
   padding: 0 0.55rem;
   border-radius: 999px;
   background: rgba(17, 54, 92, 0.09);
   color: var(--muted);
   font-size: 0.8rem;
+  font-style: normal;
+}
+
+/* Comments nobody read yet, on tasks a closed board hides. */
+.task-board-head h3 em {
+  background: var(--danger);
+  color: #fff;
 }
 
 .task-list {

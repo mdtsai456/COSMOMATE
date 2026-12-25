@@ -9,6 +9,8 @@ from typing import Annotated
 
 from fastapi import Depends
 
+from app.migrations import migrate
+
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
 DEFAULT_DB_PATH = Path(__file__).parents[1] / "data" / "app.db"
 
@@ -38,4 +40,4 @@ Database = Annotated[sqlite3.Connection, Depends(request_connection)]
 
 def init_db() -> None:
     with closing(get_connection()) as conn:
-        conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
+        migrate(conn, SCHEMA_PATH.read_text(encoding="utf-8"))

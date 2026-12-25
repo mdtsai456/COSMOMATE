@@ -7,9 +7,10 @@ from fastapi import APIRouter, HTTPException, status
 
 from app.access import require_assigned_task, require_role, require_task
 from app.auth import CurrentUser
+from app.cases import keep_done_count, record_change
 from app.db import Database
-from app.notifications import notify_case
-from app.schemas import CommentCreateRequest, CommentOut, TaskOut, TaskUpdateRequest
+from app.notifications import hand_on_assignment_news, notify_case
+from app.schemas import CommentCreateRequest, CommentOut, Id, TaskOut, TaskUpdateRequest
 from app.tasks import fetch_task
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
@@ -17,7 +18,7 @@ router = APIRouter(prefix="/tasks", tags=["tasks"])
 
 @router.patch("/{task_id}", response_model=TaskOut)
 def update_task(
-    task_id: int, body: TaskUpdateRequest, user: CurrentUser, conn: Database
+    task_id: Id, body: TaskUpdateRequest, user: CurrentUser, conn: Database
 ) -> dict[str, Any]:
     updates = body.model_dump(exclude_unset=True)
     if not updates:
@@ -33,19 +34,23 @@ def update_task(
         f"UPDATE tasks SET {columns}, updated_at = CURRENT_TIMESTAMP WHERE task_id = :task_id",
         {**updates, "task_id": task_id},
     )
+    record_change(conn, task["case_id"])
     conn.commit()
     return fetch_task(conn, user["user_id"], task_id)
 
 
 @router.delete("/{task_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_task(task_id: int, user: CurrentUser, conn: Database) -> None:
-    require_assigned_task(conn, task_id, user)
+def delete_task(task_id: Id, user: CurrentUser, conn: Database) -> None:
+    task = require_assigned_task(conn, task_id, user)
+    keep_done_count(conn, "t.task_id", task_id)
+    hand_on_assignment_news(conn, task)
     conn.execute("DELETE FROM tasks WHERE task_id = ?", (task_id,))
+    record_change(conn, task["case_id"])
     conn.commit()
 
 
 @router.post("/{task_id}/complete", response_model=TaskOut)
-def complete_task(task_id: int, user: CurrentUser, conn: Database) -> dict[str, Any]:
+def complete_task(task_id: Id, user: CurrentUser, conn: Database) -> dict[str, Any]:
     task = require_task(conn, task_id, user)
     require_role(user, "Student", detail="只有本案學生可以完成任務")
 
@@ -60,15 +65,16 @@ def complete_task(task_id: int, user: CurrentUser, conn: Database) -> dict[str, 
     )
     if completed.rowcount == 0:
         raise HTTPException(status.HTTP_409_CONFLICT, "這個任務已經完成了")
-    notify_case(conn, "task_completed", task, [task_id], user["user_id"])
+    notify_case(conn, "task_completed", task, task_id, user["user_id"])
+    record_change(conn, task["case_id"])
     conn.commit()
     return fetch_task(conn, user["user_id"], task_id)
 
 
 @router.delete("/{task_id}/complete", response_model=TaskOut)
-def undo_complete_task(task_id: int, user: CurrentUser, conn: Database) -> dict[str, Any]:
+def undo_complete_task(task_id: Id, user: CurrentUser, conn: Database) -> dict[str, Any]:
     """Takes a completion back as if it had not happened, so what it told the others goes too."""
-    require_task(conn, task_id, user)
+    task = require_task(conn, task_id, user)
     require_role(user, "Student", detail="只有本案學生可以復原任務")
 
     reopened = conn.execute(
@@ -84,6 +90,7 @@ def undo_complete_task(task_id: int, user: CurrentUser, conn: Database) -> dict[
     conn.execute(
         "DELETE FROM notifications WHERE task_id = ? AND type = 'task_completed'", (task_id,)
     )
+    record_change(conn, task["case_id"])
     conn.commit()
     return fetch_task(conn, user["user_id"], task_id)
 
@@ -122,7 +129,7 @@ def _mark_comments_read(conn: sqlite3.Connection, task_id: int, user_id: int) ->
 
 
 @router.get("/{task_id}/comments", response_model=list[CommentOut])
-def list_comments(task_id: int, user: CurrentUser, conn: Database) -> list[dict[str, Any]]:
+def list_comments(task_id: Id, user: CurrentUser, conn: Database) -> list[dict[str, Any]]:
     require_task(conn, task_id, user)
     _mark_comments_read(conn, task_id, user["user_id"])
     conn.commit()
@@ -134,9 +141,9 @@ def list_comments(task_id: int, user: CurrentUser, conn: Database) -> list[dict[
     "/{task_id}/comments", response_model=CommentOut, status_code=status.HTTP_201_CREATED
 )
 def create_comment(
-    task_id: int, body: CommentCreateRequest, user: CurrentUser, conn: Database
+    task_id: Id, body: CommentCreateRequest, user: CurrentUser, conn: Database
 ) -> dict[str, Any]:
-    require_task(conn, task_id, user)
+    task = require_task(conn, task_id, user)
     require_role(user, "Expert", "Parent", detail="只有專家與家長可以留言")
     if body.parent_comment_id is not None:
         parent = _fetch_comments(conn, task_id).get(body.parent_comment_id)
@@ -155,5 +162,6 @@ def create_comment(
         (task_id, body.parent_comment_id, user["user_id"], body.content),
     )
     _mark_comments_read(conn, task_id, user["user_id"])
+    record_change(conn, task["case_id"])
     conn.commit()
     return _fetch_comments(conn, task_id)[created.lastrowid]

@@ -6,18 +6,11 @@ import { state } from "./state.js";
 /** `caseId` is the case to show, if the user turns out to have it. */
 export async function loadSession(caseId) {
   [state.user] = await Promise.all([api("/me"), loadCases(caseId), refreshUnread()]);
-  // Everything was just loaded. What a session before this one still owed is not owed to this one.
-  tasksDue = false;
 }
 
-/** The user's cases, the newest first. */
-export async function loadCaseList() {
-  state.cases = await api("/cases");
-}
-
-/** The user's cases. `selected` is the one shown if it is among them, or else the newest. */
+/** The user's cases, newest first. `selected` is shown if it is among them, or else the newest. */
 export async function loadCases(selected = state.selectedCaseId) {
-  await loadCaseList();
+  state.cases = await api("/cases");
   const found = state.cases.some((c) => c.case_id === selected);
   await selectCase(found ? selected : (state.cases[0]?.case_id ?? null));
 }
@@ -54,13 +47,16 @@ export function changeMoods(change) {
   state.moods = change(state.moods);
 }
 
+/** Comments and the replies to them. */
+const howMany = (comments) => comments.reduce((n, c) => n + 1 + c.replies.length, 0);
+
 /**
  * Takes a task's comments as they arrived. Reading them marked them read, and they tell how many
  * there are now. They become the open thread only if it is still the one asked for last: the
  * user may have closed it, or asked for another, while they were on their way.
  */
 export function keepComments(taskId, comments) {
-  const comment_count = comments.reduce((n, c) => n + 1 + c.replies.length, 0);
+  const comment_count = howMany(comments);
   changeTasks((tasks) =>
     tasks.map((t) => (t.task_id === taskId ? { ...t, comment_count, unread_comment_count: 0 } : t))
   );
@@ -77,7 +73,7 @@ export async function loadTasks() {
   const [tasks, moods] = caseId
     ? await Promise.all([
         api(`/cases/${caseId}/tasks`),
-        api(`/cases/${caseId}/moods`).catch(() => []),
+        api(`/cases/${caseId}/moods`),
       ])
     : [[], []];
   if (caseId !== state.selectedCaseId) return;
@@ -85,69 +81,45 @@ export async function loadTasks() {
   Object.assign(state, { tasks, moods, tasksCaseId: caseId });
 }
 
-/**
- * Counts the unread notifications, and returns whether their number changed.
- * It grows when someone assigns or finishes a task, and shrinks when that is taken back.
- */
+/** Counts the unread notifications. A count that does not come leaves the last one known. */
 export async function refreshUnread() {
   const { token } = state;
-  try {
-    const { count } = await api("/notifications/unread-count");
-    // A count asked for before the user signed out is nobody's.
-    if (token !== state.token) return false;
-    const changed = count !== state.unreadCount;
-    state.unreadCount = count;
-    return changed;
-  } catch {
-    return false; // Keep the last known count until the next poll.
-  }
+  const { count } = await api("/notifications/unread-count").catch(() => ({ count: null }));
+  // A count asked for before the user signed out is nobody's.
+  if (count !== null && token === state.token) state.unreadCount = count;
 }
 
-/** Whether the tasks are still to be loaded. A load that failed leaves them owed. */
-let tasksDue = false;
+/** Reads the open thread again if it has other comments by now than the ones shown. */
+async function refreshThread() {
+  const taskId = state.commentTaskId;
+  const task = state.tasks.find((t) => t.task_id === taskId);
+  if (!task || task.comment_count === howMany(state.comments)) return;
+  keepComments(taskId, await api(`/tasks/${taskId}/comments`));
+}
 
 /**
- * Loads the tasks because something says they changed. What comes to be owed while they are on
- * their way is owed to the next load, and so are they if this one fails: `loadNews` then brings
- * them.
+ * Brings what changed meanwhile, and returns whether anything did. Every change to a case raises
+ * its revision, whoever made it, so the cases tell when to load the tasks and the moods again.
+ * The cases are kept only once that is done: if it fails, the next time finds the same change.
  */
-export async function loadDueTasks() {
-  tasksDue = false;
-  try {
+export async function loadNews() {
+  const { token } = state;
+  const [cases] = await Promise.all([api("/cases"), refreshUnread()]);
+  // Cases asked for before the user signed out are nobody's.
+  if (token !== state.token) return false;
+
+  const known = new Map(state.cases.map((c) => [c.case_id, c.revision]));
+  const changed = cases.filter((c) => known.get(c.case_id) !== c.revision);
+  if (!changed.length) return false;
+
+  if (!state.selectedCaseId) await selectCase(cases[0].case_id);
+  else if (changed.some((c) => c.case_id === state.selectedCaseId)) {
     await loadTasks();
-  } catch (err) {
-    tasksDue = true;
-    throw err;
+    await refreshThread();
   }
-}
-
-/**
- * Brings what others did meanwhile, and returns whether there was any. When the notifications
- * changed, so did the tasks, and they are loaded again. `afterAbsence` loads them whatever the
- * notifications say. It fails when the tasks could not be loaded.
- */
-export async function loadNews(afterAbsence = false) {
-  const early = tasksDue || afterAbsence;
-  // Tasks already known to be due do not wait for the count: both are asked for at once.
-  const [changed] = await Promise.all([refreshUnread(), early && loadDueTasks()]);
-  if (changed && !early) await loadDueTasks();
-  return early || changed;
-}
-
-/**
- * Marks every notification read. One that arrived since the last count is read with the rest,
- * and the count can no longer tell of it, so the tasks are owed to the next `loadNews`.
- */
-export async function readAllNotifications() {
-  await api("/notifications/read", { method: "POST", body: {} });
-  tasksDue = true;
-}
-
-/**
- * Counts the notifications again after a change here took some away with it. The count also
- * changes when someone else did something, so the tasks are then loaded again. If that fails,
- * the page stays as the change left it, and the tasks are owed to the next `loadNews`.
- */
-export async function recountUnread() {
-  if (await refreshUnread()) await loadDueTasks().catch(() => {});
+  if (token !== state.token) return false;
+  // A case created here while the list was on its way is not in it.
+  const listed = new Set(cases.map((c) => c.case_id));
+  state.cases = [...state.cases.filter((c) => !listed.has(c.case_id)), ...cases];
+  return true;
 }

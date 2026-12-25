@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.db import get_connection, init_db
+from app import login_limit
 from app.main import app
 from app.seed import seed_accounts
 
@@ -24,6 +25,7 @@ def quick_passwords(monkeypatch: pytest.MonkeyPatch) -> None:
 def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generator[TestClient, None, None]:
     """A server whose demo cases exist but are still empty."""
     monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "test.db"))
+    login_limit._tries.clear()
     init_db()
     with closing(get_connection()) as conn:
         seed_accounts(conn)

@@ -78,6 +78,11 @@ CREATE TABLE IF NOT EXISTS cases (
     status         TEXT NOT NULL DEFAULT 'active'
                    CHECK (status IN ('active', 'closed')),
 
+    -- 這個 Case 的任務、留言或心情每變更一次就加一；畫面比對它就知道要不要重新載入。
+    revision       INTEGER NOT NULL DEFAULT 0,
+    -- 已完成、後來被刪除的任務數；學生靠它們得到的等級不會跟著消失。
+    removed_done_count INTEGER NOT NULL DEFAULT 0,
+
     created_at     TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at     TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
@@ -179,6 +184,7 @@ CREATE TABLE IF NOT EXISTS tasks (
 
 -- =========================================================
 -- 5b. Notifications（指派／完成提醒）
+-- 一次派發只發一則，掛在其中最先要做的 Task 上。
 -- =========================================================
 CREATE TABLE IF NOT EXISTS notifications (
     notification_id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -343,6 +349,8 @@ SELECT
     c.case_id,
     c.case_name,
     c.status,
+    c.revision,
+    c.removed_done_count,
 
     c.student_id,
     s.display_name AS student_name,
