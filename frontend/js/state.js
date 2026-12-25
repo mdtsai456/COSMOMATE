@@ -23,6 +23,8 @@ const signedOut = () => ({
   editingTaskId: null,
   unreadCount: 0,
   calendarMonth: null,
+  /** The day chosen on the calendar. The task list then shows only what is due on it. */
+  calendarDay: null,
   /** Boards the user opened or closed, by name; the others keep their usual state. */
   boardsOpen: {},
   statusRangeDays: 14,
@@ -50,6 +52,8 @@ export function earnedCount() {
   return state.tasks.filter(isDone).length + (selectedCase()?.removed_done_count ?? 0);
 }
 
+export const ROLE_NAMES = { Student: "學生", Parent: "家長", Expert: "專家", Admin: "管理者" };
+
 export const caseTitle = (c) => c.case_name || `Case #${c.case_id}`;
 
 export function closeComments() {
@@ -59,9 +63,13 @@ export function closeComments() {
   state.replyingToId = null;
 }
 
-/** Leaves the task list as it is first seen: nothing being edited, read or unfolded. */
+/**
+ * Leaves the task list as it is first seen: nothing being edited, read, unfolded or picked
+ * by its day.
+ */
 export function resetTaskList() {
   closeComments();
   state.editingTaskId = null;
   state.boardsOpen = {};
+  state.calendarDay = null;
 }

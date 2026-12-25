@@ -89,6 +89,26 @@ def test_finished_tasks_still_count_after_they_are_deleted(client: TestClient, p
     assert _case(client, student)["removed_done_count"] == 2
 
 
+def test_a_plan_ends_without_what_was_finished(client: TestClient, people) -> None:
+    expert, student = people["expert"], people["student"]
+    tasks = _assign(client, expert, recurring={**PLAN, "weeks": 1})
+    case = f"/cases/{_case(client, expert)['case_id']}"
+    path = f"{case}/assignments/{tasks[0]['assignment_id']}"
+    client.post(f"/tasks/{tasks[-1]['task_id']}/complete", headers=student)
+    left = lambda: client.get(f"{case}/tasks", headers=student).json()  # noqa: E731
+
+    assert client.delete(path, headers=people["parent"]).status_code == 403
+    assert client.delete(path, headers=student).status_code == 403
+    assert len(left()) == 7
+    assert client.delete(path, headers=expert).status_code == 204
+    assert [task["task_id"] for task in left()] == [tasks[-1]["task_id"]]
+
+    other = _assign(client, expert)[0]["assignment_id"]
+    assert client.delete(f"{case}/assignments/{other}", headers=expert).status_code == 204
+    assert client.delete(f"{case}/assignments/{other}", headers=expert).status_code == 404
+    assert len(left()) == 1
+
+
 def test_a_database_from_before_is_brought_up_to_date(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

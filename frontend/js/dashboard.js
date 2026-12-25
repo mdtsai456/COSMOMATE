@@ -14,7 +14,14 @@ import { bindMoodCard, moodCard } from "./mood-card.js";
 import { keepingInput, showPage } from "./page.js";
 import { enterOverlay, isHere, recordPlace } from "./place.js";
 import { completion, studentLevel, TASKS_PER_LEVEL, tasksToNextLevel } from "./progress.js";
-import { caseTitle, earnedCount, resetTaskList, selectedCase, state } from "./state.js";
+import {
+  caseTitle,
+  earnedCount,
+  resetTaskList,
+  ROLE_NAMES,
+  selectedCase,
+  state,
+} from "./state.js";
 import { statusSection } from "./status.js";
 import { bindTaskBoards, renderTaskBoards, revealTask } from "./task-board.js";
 
@@ -47,14 +54,11 @@ const VIEWS_BY_ROLE = {
   Expert: ["open", "history", "status"],
 };
 
-/** What assigning a task is called, for the roles that may do it. */
-const ASSIGN_LABELS = { Expert: "Assign", Parent: "Contract" };
-
 /** What someone with no case is told. Only an Expert can do something about it. */
 const NO_CASE = {
   Student: { title: "還沒有任務", body: "專家為你建立 Case 之後，任務會出現在這裡。" },
   Parent: { title: "還沒有 Case", body: "專家為你和孩子建立 Case 之後，任務會出現在這裡。" },
-  Expert: { title: "建立第一個 Case", body: "綁定一位 Student 與一位 Parent，就能開始指派任務。" },
+  Expert: { title: "建立第一個 Case", body: "選好學生與家長，就能開始指派任務。" },
   Admin: {
     title: "管理者帳號",
     body: `管理者不屬於任何 Case，帳號管理請使用 <a href="/docs">API 文件</a>。`,
@@ -211,7 +215,7 @@ function topBar() {
       ${casePicker()}
       <div class="dash-user">
         <span class="dash-user-name">${escapeHtml(state.user.display_name)}</span>
-        <span class="role-pill">${state.user.role}</span>
+        <span class="role-pill">${ROLE_NAMES[state.user.role]}</span>
         <button type="button" class="icon-btn" id="notif-btn" aria-expanded="false"
           aria-controls="notif-panel" aria-label="${unreadCount ? `通知，${unreadCount} 則未讀` : "通知"}">
           ${icon(`<path d="M6 9a6 6 0 1 1 12 0c0 7 3 7 3 9H3c0-2 3-2 3-9"/><path d="M10 20a2 2 0 0 0 4 0"/>`)}
@@ -269,7 +273,7 @@ function notificationItem(n) {
         <span>${n.type === "task_completed" ? "任務已完成" : "新任務指派"}：${escapeHtml(n.task_title)}${
           n.task_count > 1 ? `（共 ${n.task_count} 個）` : ""
         }</span>
-        <small>${escapeHtml(n.actor_name)}（${n.actor_role}）${formatTime(n.created_at)}</small>
+        <small>${escapeHtml(n.actor_name)}（${ROLE_NAMES[n.actor_role]}）${formatTime(n.created_at)}</small>
       </button>
     </li>`;
 }
@@ -311,12 +315,13 @@ function levelCard(done) {
     </section>`;
 }
 
-function progressCard({ total, done, pct }) {
+function progressCard({ total, due, done, pct }) {
+  const none = total ? "還沒有到期的任務" : "還沒有任務";
   return `
     <article class="card progress-card">
       <h3 class="card-title">任務完成度</h3>
       <p class="progress-value">${pct}<small>%</small></p>
-      <p class="progress-sub">${total ? `${total} 個任務，完成了 ${done} 個` : "還沒有任務"}</p>
+      <p class="progress-sub">${due ? `到今天為止 ${due} 個任務，完成了 ${done} 個` : none}</p>
       <div class="progress-bar" role="progressbar" aria-label="任務完成度"
         aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}">
         <span style="width:${pct}%"></span>
@@ -324,15 +329,16 @@ function progressCard({ total, done, pct }) {
     </article>`;
 }
 
-function taskSummary({ total, done, open }) {
+function taskSummary({ total, done, open, later }) {
   if (state.user.role === "Student") {
     if (!total) return "目前沒有任務";
-    return open ? `還有 ${open} 個任務等你完成` : "任務全部完成了";
+    if (open) return `還有 ${open} 個任務等你完成`;
+    return later ? "到今天為止的任務都完成了" : "任務全部完成了";
   }
   const name = escapeHtml(caseTitle(selectedCase()));
   return state.view === "history"
     ? `${name}：共 ${total} 筆，依指派人分組`
-    : `${name}：${open} 個未完成，${done} 個已完成`;
+    : `${name}：${open} 個待完成，${done} 個已完成${later ? `，${later} 個之後才到期` : ""}`;
 }
 
 function taskSection(stats) {
@@ -343,21 +349,22 @@ function taskSection(stats) {
           <h2 id="tasks-title" tabindex="-1">${VIEWS[state.view].label}</h2>
           <p>${taskSummary(stats)}</p>
         </div>
-        ${taskSectionButton()}
+        <div class="section-actions">${taskSectionButtons()}</div>
       </header>
       <div id="task-boards" data-drawn-for="${state.view}"></div>
     </section>`;
 }
 
-function taskSectionButton() {
+function taskSectionButtons() {
   const { role } = state.user;
   if (state.view === "history") {
     return role === "Expert" && state.tasks.length
       ? `<button type="button" class="btn btn--quiet is-danger" id="clear-history-btn">清空紀錄</button>`
       : "";
   }
-  const label = ASSIGN_LABELS[role];
-  return label ? `<button type="button" class="btn" id="assign-btn">${label}</button>` : "";
+  const allDays = `<button type="button" class="btn btn--quiet" id="all-days-btn">看全部任務</button>`;
+  const assign = `<button type="button" class="btn" id="assign-btn">指派任務</button>`;
+  return (state.calendarDay ? allDays : "") + (role === "Student" ? "" : assign);
 }
 
 function bindShell() {
@@ -373,7 +380,9 @@ function bindShell() {
     button.addEventListener("click", () => openNewCase(renderApp));
   });
   on("assign-btn", "click", () =>
-    openAssign(ASSIGN_LABELS[state.user.role], (task) => {
+    openAssign((task) => {
+      // The new task may be due on another day than the one that is shown.
+      state.calendarDay = null;
       renderApp();
       revealTask(task.task_id);
     })
@@ -387,6 +396,14 @@ function bindShell() {
   );
   on("cal-prev", "click", rerender(() => moveMonth(-1)));
   on("cal-next", "click", rerender(() => moveMonth(1)));
+  document.querySelectorAll("[data-day]").forEach((button) => {
+    button.addEventListener("click", () => showDay(button.dataset.day));
+  });
+  on("all-days-btn", "click", () => {
+    showDay(null);
+    // The button went with the choice, so the keyboard goes to the heading it stood beside.
+    document.getElementById("tasks-title")?.focus();
+  });
   on("status-range", "change", (e) => {
     state.statusRangeDays = Number(e.target.value);
     renderApp();
@@ -418,6 +435,15 @@ function bindShell() {
       scrollTo(0, 0);
     });
   });
+}
+
+/** Shows the tasks due on a day of the calendar. The day that is shown already is let go. */
+function showDay(day) {
+  const chosen = day === state.calendarDay ? null : day;
+  resetTaskList();
+  state.calendarDay = chosen;
+  renderApp();
+  if (chosen) document.getElementById("tasks-title").scrollIntoView({ block: "start" });
 }
 
 /** Opens or closes the notification panel. The keyboard goes in with it, and back to the bell. */

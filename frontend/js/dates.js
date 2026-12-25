@@ -30,6 +30,9 @@ export function shortDay(key) {
   return `${m}/${d}`;
 }
 
+/** A day by its name, as "12/26（六）". */
+export const dayLabel = (key) => `${shortDay(key)}（${WEEKDAYS[fromKey(key).getDay()]}）`;
+
 /**
  * Deadlines are free text. Reads the day, and the time when there is one; null without a day.
  * A day or a time that does not exist, like 2/30 or 24:00, is not read.
@@ -69,7 +72,7 @@ export function dueLabel(deadline, now = new Date()) {
   const year = date.getFullYear() === now.getFullYear() ? "" : `${date.getFullYear()}/`;
   const day = NEARBY[daysAway]
     ? `${NEARBY[daysAway]} `
-    : `${year}${shortDay(due.day)}（${WEEKDAYS[date.getDay()]}）`;
+    : `${year}${dayLabel(due.day)}`;
   const clock = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
   const passed = daysAway < 0 || (daysAway === 0 && due.time !== null && due.time < clock);
   return {

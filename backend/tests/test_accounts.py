@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from app import accounts
 from app.main import app
-from tests.conftest import login
+from tests.conftest import auth_header, login
 
 
 def _type(monkeypatch: pytest.MonkeyPatch, *passwords: str) -> None:
@@ -24,11 +24,13 @@ def test_an_account_is_added_given_a_password_and_disabled(
 ) -> None:
     _type(monkeypatch, "first-secret", "first-secret")
     accounts.main(["add", "student010", "Student", "學生 J"])
-    login(client, "student010", "first-secret")
+    token = login(client, "student010", "first-secret")
+    assert client.get("/me", headers=auth_header(token)).json()["display_name"] == "學生 J"
 
     _type(monkeypatch, "second-secret", "second-secret")
     accounts.main(["password", "student010"])
     assert _status(client, "student010", "first-secret") == 401
+    assert client.get("/me", headers=auth_header(token)).status_code == 401, "ends earlier logins"
     login(client, "student010", "second-secret")
 
     accounts.main(["disable", "student010"])

@@ -29,21 +29,21 @@ def list_cases(user: CurrentUser, conn: Database) -> list[dict[str, Any]]:
     return [dict(row) for row in rows]
 
 
-def _require_active_user(conn: sqlite3.Connection, user_id: int, role: str) -> None:
+def _require_active_user(
+    conn: sqlite3.Connection, user_id: int, role: str, role_name: str
+) -> None:
     found = conn.execute(
         "SELECT 1 FROM users WHERE user_id = ? AND role = ? AND is_active = 1", (user_id, role)
     ).fetchone()
     if found is None:
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST, f"{role.lower()}_id 必須是啟用中的 {role}"
-        )
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"請選擇一位啟用中的{role_name}")
 
 
 @router.post("", response_model=CaseOut, status_code=status.HTTP_201_CREATED)
 def create_case(body: CaseCreateRequest, user: CurrentUser, conn: Database) -> dict[str, Any]:
     require_role(user, "Expert", detail="只有專家可以新增 Case")
-    _require_active_user(conn, body.student_id, "Student")
-    _require_active_user(conn, body.parent_id, "Parent")
+    _require_active_user(conn, body.student_id, "Student", "學生")
+    _require_active_user(conn, body.parent_id, "Parent", "家長")
 
     conn.execute(
         """
