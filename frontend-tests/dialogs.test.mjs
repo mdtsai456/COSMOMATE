@@ -29,7 +29,23 @@ function button(within = null) {
   };
 }
 
-/** A dialog with its line for errors and one button. Taken away, it leaves `there`. */
+/**
+ * The form of a dialog. A field is there as soon as it is asked for, empty and not ticked, and
+ * `send` does what sending the form was bound to.
+ */
+function form(within) {
+  const part = () => ({ hidden: false, disabled: false, querySelector: line });
+  const field = (fields, name) => (fields[name] ??= { value: "", checked: false });
+  return {
+    elements: new Proxy({}, { get: field }),
+    querySelector: (asked) => (asked === "[type=submit]" ? within.button : part()),
+    addEventListener(type, bound) {
+      if (type === "submit") this.send = () => bound({ preventDefault() {} });
+    },
+  };
+}
+
+/** A dialog with its line for errors, a form and one button. Taken away, it leaves `there`. */
 function dialog(there) {
   const made = {
     open: false,
@@ -44,9 +60,11 @@ function dialog(there) {
       if (there.dialog === this) there.dialog = null;
     },
     addEventListener() {},
-    querySelector: (asked) => (asked === "[data-error]" ? made.error : made.button),
+    querySelector: (asked) =>
+      ({ "[data-error]": made.error, form: made.form })[asked] ?? made.button,
   };
   made.button = button(made);
+  made.form = form(made);
   return made;
 }
 
@@ -87,7 +105,7 @@ function pageWithDialog() {
 }
 
 const { setError, submitOnce } = await import("../frontend/js/api.js");
-const { closeDialogOfAnotherCase, confirmDelete, openClearHistory } = await import(
+const { closeDialogOfAnotherCase, confirmDelete, openAssign, openClearHistory } = await import(
   "../frontend/js/modals.js"
 );
 const { clearSession, state } = await import("../frontend/js/state.js");
@@ -249,4 +267,70 @@ test("clearing the records asks for the case the dialog was opened in", async ()
   assert.deepEqual(state.tasks, [{ task_id: 7 }], "the tasks on screen are another case's");
   assert.equal(drawn, 0);
   assert.equal(there.dialog, null);
+});
+
+/**
+ * A server that answers an assignment with `tasks`, for the case the request names. What it was
+ * asked is listed in what this returns.
+ */
+function assigning(tasks) {
+  const asked = [];
+  globalThis.fetch = async (path, { method, body }) => {
+    asked.push({ sent: `${method} ${path}`, body: JSON.parse(body) });
+    const case_id = Number(path.split("/")[2]);
+    return new Response(JSON.stringify({ assignment_id: 1, case_id, tasks }));
+  };
+  return asked;
+}
+
+/** Waits until the request that a button started has been answered. */
+async function answered(pressed) {
+  for (let turn = 0; pressed.disabled; turn += 1) {
+    assert.ok(turn < 100, "the request was never answered");
+    await new Promise(setImmediate);
+  }
+}
+
+test("an assignment is sent to the case its dialog was opened in", async () => {
+  const there = page();
+  const asked = assigning([{ task_id: 9 }]);
+  const handedOn = [];
+  Object.assign(state, { selectedCaseId: 1, tasks: [{ task_id: 3 }] });
+  openAssign("Assign", (task) => handedOn.push(task));
+  const opened = there.dialog;
+  opened.form.elements.title.value = " 專注力訓練 ";
+
+  // The selection changes under the open dialog, as when a switch of case fails.
+  state.selectedCaseId = 2;
+  opened.form.send();
+  await answered(opened.button);
+
+  assert.deepEqual(asked, [
+    {
+      sent: "POST /cases/1/assignments",
+      body: { tasks: [{ title: "專注力訓練", content: null, deadline: null }], recurring: null },
+    },
+  ]);
+  assert.deepEqual(state.tasks, [{ task_id: 3 }], "the tasks on screen are another case's");
+  assert.deepEqual(handedOn, []);
+  assert.equal(there.dialog, null);
+});
+
+test("what was assigned comes first on the page; the task to do first is handed on", async () => {
+  const there = page();
+  // Newest first, as every list of tasks. One of them arrived with a list meanwhile.
+  assigning([{ task_id: 9 }, { task_id: 8 }]);
+  const handedOn = [];
+  Object.assign(state, { selectedCaseId: 1, tasks: [{ task_id: 8 }, { task_id: 3 }] });
+  openAssign("Assign", (task) => handedOn.push(task));
+  const opened = there.dialog;
+  opened.form.elements.title.value = "專注力訓練";
+
+  opened.form.send();
+  await answered(opened.button);
+
+  assert.deepEqual(state.tasks, [{ task_id: 9 }, { task_id: 8 }, { task_id: 3 }]);
+  assert.deepEqual(handedOn, [{ task_id: 8 }]);
+  assert.equal(there.dialog, null);
+  assert.equal(there.toast.textContent, "");
 });
