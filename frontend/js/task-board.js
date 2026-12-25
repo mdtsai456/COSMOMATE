@@ -1,7 +1,7 @@
 import { api, setError, submitOnce } from "./api.js";
 import { commentPanel } from "./comments.js";
 import { changeTasks, keepComments, loadNews, loadTasks } from "./data.js";
-import { dayLabel, deadlineInputValue, deadlineKey, deadlineOrder, dueLabel } from "./dates.js";
+import { dayLabel, deadlineInputValue, deadlineKey, dueLabel, todayKey } from "./dates.js";
 import { escapeHtml } from "./html.js";
 import { confirmDelete } from "./modals.js";
 import { keepingInput } from "./page.js";
@@ -9,13 +9,13 @@ import { isDone } from "./progress.js";
 import { closeComments, ROLE_NAMES, state } from "./state.js";
 import { offerUndo } from "./undo.js";
 
-const soonestFirst = (a, b) =>
-  deadlineOrder(a.deadline).localeCompare(deadlineOrder(b.deadline)) || a.task_id - b.task_id;
+/** For tasks that all have a deadline. */
+const soonestFirst = (a, b) => a.deadline.localeCompare(b.deadline) || a.task_id - b.task_id;
 
-/** Where an open task stands in time. One without a day it is due can be done at any time. */
+/** Where an open task stands in time. One without a deadline can be done at any time. */
 function timing(t) {
   if (isDone(t)) return "done";
-  return deadlineKey(t.deadline) ? dueLabel(t.deadline).state || "later" : "undated";
+  return t.deadline ? dueLabel(t.deadline).state || "later" : "undated";
 }
 const during = (when) => (t) => timing(t) === when;
 const lastFinishedFirst = (a, b) => b.completed_at.localeCompare(a.completed_at);
@@ -180,15 +180,24 @@ function board(name) {
     </section>`;
 }
 
+/** Changes when time alone, without any news, makes the page read differently. */
+export const timeOnPage = () => `${todayKey()} ${state.tasks.filter(during("overdue")).length}`;
+
+/**
+ * What the task list holds. The page is drawn with it at once: without it, the page would be too
+ * short for a moment to stay scrolled where it was.
+ */
+export const taskBoards = () => boardNames().map(board).join("");
+
 /**
  * Does nothing unless the page on screen is that of the view in the state. An answer may find
  * the user in a view without boards, or on the old page while another case and view load.
  */
-export function renderTaskBoards() {
+function renderTaskBoards() {
   const boards = document.getElementById("task-boards");
   if (boards?.dataset.drawnFor !== state.view) return;
   keepingInput(() => {
-    boards.innerHTML = boardNames().map(board).join("");
+    boards.innerHTML = taskBoards();
   });
 }
 
@@ -392,14 +401,13 @@ async function toggleComments(taskId, _button, onSaved) {
 }
 
 function saveEdit(taskId, form, onSaved) {
-  const { title, content, deadline } = form.elements;
   submitOnce(form.querySelector("[type=submit]"), async () => {
-    const body = { title: title.value.trim(), content: content.value.trim() || null };
-    // A deadline the form could not show is kept unless it was given a new one.
-    if (deadline.value !== deadline.defaultValue) {
-      body.deadline = deadline.value.replace("T", " ") || null;
-    }
-    const edited = await ask(onSaved, `/tasks/${taskId}`, { method: "PATCH", body });
+    const { title, content, deadline } = form.elements;
+    const changed = [title, content, deadline].filter((f) => f.value !== f.defaultValue);
+    const body = Object.fromEntries(changed.map((f) => [f.name, f.value]));
+    const edited = changed.length
+      ? await ask(onSaved, `/tasks/${taskId}`, { method: "PATCH", body })
+      : state.tasks.find((t) => t.task_id === taskId);
     state.editingTaskId = null;
     keep(edited, onSaved);
     focusButton(taskId, "edit");

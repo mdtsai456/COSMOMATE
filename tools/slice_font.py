@@ -33,14 +33,14 @@ FRONTEND = ROOT.parent / "frontend"
 BACKEND = ROOT.parent / "backend" / "app"
 OUTPUT = FRONTEND / "fonts"
 STYLES = OUTPUT / "swei-gothic.css"
+INTERFACE = OUTPUT / "interface.css"
 PAGE = FRONTEND / "index.html"
 GROUPS_URL = "https://fonts.googleapis.com/css2?family=Noto+Sans+TC"
 # Google only lists the groups for browsers that understand woff2.
 BROWSER = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/126.0 Safari/537.36"
 
 HEADER = "/* Written by tools/slice_font.py. One regular weight serves every weight. */\n\n"
-# Where two slices hold a character, a browser takes the one listed last.
-INTERFACE = "\n/* The app's own wording. Listed last, so it is used before the slices above. */\n\n"
+INTERFACE_HEADER = "/* Written by tools/slice_font.py: the app's own wording. */\n\n"
 SLICE = re.compile(r"swei-gothic-\w+\.woff2")
 # A line that is all comment, by the kind of file. A comment after code on its line, and a
 # docstring, still count as wording. frontend-tests/loading.test.mjs reads the same way.
@@ -122,20 +122,20 @@ def main() -> None:
             rules = [cut(font, unicode_range) for unicode_range in unicode_ranges()]
             others = HEADER + "\n".join(filter(None, rules))
         else:
-            others = STYLES.read_text(encoding="utf-8").partition(INTERFACE)[0]
+            others = STYLES.read_text(encoding="utf-8")
         interface = cut(font, interface_range())
 
     # Written with the same line ends on every system, so only what changed shows as changed.
-    styles = others + INTERFACE + interface
-    STYLES.write_text(styles, encoding="utf-8", newline="\n")
+    STYLES.write_text(others, encoding="utf-8", newline="\n")
+    INTERFACE.write_text(INTERFACE_HEADER + interface, encoding="utf-8", newline="\n")
     # The page asks for the interface's slice at once, without waiting to find out it needs it.
     page = PAGE.read_text(encoding="utf-8")
     page = SLICE.sub(SLICE.search(interface).group(), page)
     PAGE.write_text(page, encoding="utf-8", newline="\n")
-    # The slices the stylesheet no longer names go last, so a run that fails leaves the site
+    # The slices no stylesheet names any more go last, so a run that fails leaves the site
     # as it was.
     for old in OUTPUT.glob("swei-gothic-*.woff2"):
-        if old.name not in styles:
+        if old.name not in others + interface:
             old.unlink()
 
 

@@ -24,9 +24,9 @@ DEMO_USERS = [
 ]
 
 DEMO_CASES = [
-    ("Case-S001", "student001", "parent001", "expert001", "Mother"),
-    ("Case-S002", "student002", "parent002", "expert001", "Father"),
-    ("Case-S003", "student003", "parent003", "expert002", "Mother"),
+    ("Case-S001", "student001", "parent001", "expert001"),
+    ("Case-S002", "student002", "parent002", "expert001"),
+    ("Case-S003", "student003", "parent003", "expert002"),
 ]
 
 # 30 天心情（舊→新）：前半偏穩定正向，近 14 天走弱後略回升，讓 EWMA 顯示下降。
@@ -168,7 +168,7 @@ def _seed_timeline(
                 (
                     title,
                     content,
-                    stamp(day, "18:00:00"),
+                    stamp(day, "18:00"),
                     0,
                     stamp(day, "09:40:00") if done else None,  # UTC, 17:40 in Taiwan
                     stamp(day, "09:00:00"),
@@ -184,7 +184,7 @@ def _seed_timeline(
             (
                 "正念呼吸",
                 f"每次 10分鐘（第 {index}/{total_breath} 次）",
-                stamp(day, "18:00:00"),
+                stamp(day, "18:00"),
                 1,
                 stamp(day, "09:25:00") if done else None,  # UTC, 17:25 in Taiwan
                 stamp(day, "08:30:00"),
@@ -196,7 +196,7 @@ def _seed_timeline(
         (
             "穩定作息練習",
             "連續一週把起床、吃飯、睡覺時間寫下來。",
-            stamp(start, "18:00:00"),
+            stamp(start, "18:00"),
             0,
             stamp(start, "09:15:00"),  # UTC, 17:15 in Taiwan
             stamp(start, "08:00:00"),
@@ -257,16 +257,8 @@ def seed_accounts(conn: sqlite3.Connection) -> list[int]:
     }
 
     created = []
-    for case_name, student, parent, expert, relationship in DEMO_CASES:
+    for case_name, student, parent, expert in DEMO_CASES:
         pair = (user_ids[student], user_ids[parent])
-        conn.execute(
-            """
-            INSERT INTO student_parent_links (student_id, parent_id, relationship)
-            VALUES (?, ?, ?)
-            ON CONFLICT DO NOTHING
-            """,
-            (*pair, relationship),
-        )
         case = conn.execute(
             """
             INSERT INTO cases (case_name, student_id, parent_id, expert_id)

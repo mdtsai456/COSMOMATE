@@ -33,59 +33,30 @@ export function shortDay(key) {
 /** A day by its name, as "12/26（六）". */
 export const dayLabel = (key) => `${shortDay(key)}（${WEEKDAYS[fromKey(key).getDay()]}）`;
 
-/**
- * Deadlines are free text. Reads the day, and the time when there is one; null without a day.
- * A day or a time that does not exist, like 2/30 or 24:00, is not read.
- */
-export function parseDeadline(deadline) {
-  const m = deadline?.match(/(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[ T]+(\d{1,2}):(\d{2}))?/);
-  if (!m) return null;
-  const day = `${m[1]}-${pad(m[2])}-${pad(m[3])}`;
-  if (dateKey(fromKey(day)) !== day) return null;
-  return { day, time: m[4] < 24 && m[5] < 60 ? `${pad(m[4])}:${m[5]}` : null };
-}
-
-export function deadlineKey(deadline) {
-  return parseDeadline(deadline)?.day ?? null;
-}
-
-/** Orders deadlines soonest first, and those without a day last. */
-export function deadlineOrder(deadline) {
-  const due = parseDeadline(deadline);
-  return due ? `${due.day} ${due.time ?? "24:00"}` : "9999";
-}
+/** The server keeps deadlines as "2026-12-26 18:00". A task without one has null. */
+export const deadlineKey = (deadline) => deadline?.slice(0, 10) ?? null;
 
 const NEARBY = { "-1": "昨天", 0: "今天", 1: "明天" };
 
 /**
  * How a deadline reads next to a task: "今天 18:00", "12/26（六）18:00".
  * `state` is "overdue" once it has passed, "today" for the rest of its day, and "" otherwise.
- * A deadline without a time lasts the whole day.
- * Text no day can be read from is shown as it was written.
  */
 export function dueLabel(deadline, now = new Date()) {
-  const due = parseDeadline(deadline);
-  if (!due) return { text: deadline ?? "", state: "" };
-
-  const date = fromKey(due.day);
-  const daysAway = Math.round((date - fromKey(dateKey(now))) / 86_400_000);
+  const [day, time] = deadline.split(" ");
+  const today = dateKey(now);
+  const date = fromKey(day);
+  const nearby = NEARBY[Math.round((date - fromKey(today)) / 86_400_000)];
   const year = date.getFullYear() === now.getFullYear() ? "" : `${date.getFullYear()}/`;
-  const day = NEARBY[daysAway]
-    ? `${NEARBY[daysAway]} `
-    : `${year}${dayLabel(due.day)}`;
-  const clock = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
-  const passed = daysAway < 0 || (daysAway === 0 && due.time !== null && due.time < clock);
+  const passed = deadline < `${today} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
   return {
-    text: `${day}${due.time ?? ""}`.trim(),
-    state: passed ? "overdue" : daysAway === 0 ? "today" : "",
+    text: `${nearby ? `${nearby} ` : `${year}${dayLabel(day)}`}${time}`,
+    state: passed ? "overdue" : day === today ? "today" : "",
   };
 }
 
-/** A deadline as a datetime-local input takes it. One without a time is due at 18:00. */
-export function deadlineInputValue(deadline) {
-  const due = parseDeadline(deadline);
-  return due ? `${due.day}T${due.time ?? "18:00"}` : "";
-}
+/** A deadline as a datetime-local input takes it. */
+export const deadlineInputValue = (deadline) => deadline?.replace(" ", "T") ?? "";
 
 /** The server stores timestamps as UTC without a zone, e.g. "2026-12-23 11:27:38". */
 export function formatTime(utc) {

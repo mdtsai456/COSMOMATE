@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-import re
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, HTTPException, status
 
@@ -23,12 +22,7 @@ from app.tasks import fetch_tasks
 router = APIRouter(prefix="/cases", tags=["assignments"])
 
 
-def parse_start_date(deadline: str | None) -> date:
-    found = re.search(r"(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})", deadline or "")
-    return date(*map(int, found.groups())) if found else taiwan.today()
-
-
-def expand_recurring_dates(start: date, times_per_week: int, weeks: int) -> list[date]:
+def expand_recurring_dates[Day: date](start: Day, times_per_week: int, weeks: int) -> list[Day]:
     """Sessions spread evenly over each week."""
     return [
         start + timedelta(days=week * 7 + session * 7 // times_per_week)
@@ -38,22 +32,26 @@ def expand_recurring_dates(start: date, times_per_week: int, weeks: int) -> list
 
 
 def expand_recurring_task(template: TaskItemIn, plan: RecurringPlanIn) -> list[TaskItemIn]:
+    """The first session is due at the template's deadline, or else today."""
+    if template.deadline:
+        start = datetime.fromisoformat(template.deadline)
+    else:
+        start = datetime.combine(taiwan.today(), taiwan.DUE_TIME)
     try:
-        start = parse_start_date(template.deadline)
-        dates = expand_recurring_dates(start, plan.times_per_week, plan.weeks)
-    except (ValueError, OverflowError) as exc:
+        sessions = expand_recurring_dates(start, plan.times_per_week, plan.weeks)
+    except OverflowError as exc:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "開始日期不是有效的日期"
         ) from exc
 
     tasks = []
-    for number, day in enumerate(dates, start=1):
-        session = f"每次 {plan.daily_duration}（第 {number}/{len(dates)} 次）"
+    for number, due in enumerate(sessions, start=1):
+        session = f"每次 {plan.daily_duration}（第 {number}/{len(sessions)} 次）"
         tasks.append(
             template.model_copy(
                 update={
                     "content": f"{template.content}\n{session}" if template.content else session,
-                    "deadline": f"{day} 18:00:00",
+                    "deadline": taiwan.as_deadline(due),
                 }
             )
         )
@@ -66,10 +64,6 @@ def create_assignment(
 ) -> dict[str, object]:
     case = require_case(conn, case_id, user)
     require_role(user, "Parent", "Expert", detail="只有家長與專家可以指派任務")
-    if case["status"] == "closed":
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST, "這個 Case 已結案，無法再指派任務"
-        )
 
     is_periodic = body.recurring is not None
     tasks = expand_recurring_task(body.tasks[0], body.recurring) if is_periodic else body.tasks

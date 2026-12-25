@@ -2,11 +2,18 @@
 
 `PRAGMA user_version` counts the steps a database has taken. A step takes away what schema.sql
 could not change by itself; schema.sql runs after the steps and creates whatever is missing.
+
+Older code cannot use a database that took the steps, so a copy of it as it was is kept beside it.
 """
 
 from __future__ import annotations
 
+import re
 import sqlite3
+from datetime import datetime
+from pathlib import Path
+
+from app.taiwan import DUE_TIME, as_deadline
 
 
 def _count_changes_and_finished_tasks(conn: sqlite3.Connection) -> None:
@@ -28,16 +35,93 @@ def _count_changes_and_finished_tasks(conn: sqlite3.Connection) -> None:
     )
 
 
-STEPS = [_count_changes_and_finished_tasks]
+# Deadlines used to be any text. This is how a day, a time and a zone were found in it.
+_WRITTEN_DEADLINE = re.compile(
+    r"(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})"
+    r"(?:[ T]+(\d{1,2}):(\d{2})(?::\d{2}(?:\.\d+)?)?\s*(Z|[+-]\d{2}:?\d{2})?)?"
+)
+
+
+def _read_written_deadline(text: str) -> tuple[str | None, bool]:
+    """The deadline in the text, and whether the text says more than that."""
+    found = _WRITTEN_DEADLINE.search(text)
+    if found is None:
+        return None, True
+    year, month, day, hour, minute, zone = found.groups()
+    clock = f"{int(hour):02}:{minute}{zone or ''}" if hour else f"{DUE_TIME:%H:%M}"
+    try:
+        when = datetime.fromisoformat(f"{year}-{int(month):02}-{int(day):02}T{clock}")
+        return as_deadline(when), found.group() != text.strip()
+    except (ValueError, OverflowError):
+        return None, True
+
+
+def _keep_deadlines_in_one_format(conn: sqlite3.Connection) -> None:
+    """What a deadline said beyond a day and a time moves into the task's content."""
+    written = conn.execute("SELECT task_id, deadline FROM tasks WHERE deadline IS NOT NULL")
+    for task_id, text in written.fetchall():
+        deadline, says_more = _read_written_deadline(text)
+        note = f"截止時間：{text.strip()}" if says_more and text.strip() else None
+        conn.execute(
+            """
+            UPDATE tasks
+            SET deadline = :deadline,
+                content = CASE
+                    WHEN :note IS NULL THEN content
+                    ELSE COALESCE(content || char(10), '') || :note
+                END
+            WHERE task_id = :task_id
+            """,
+            {"deadline": deadline, "note": note, "task_id": task_id},
+        )
+
+
+def _drop_what_nothing_reads(conn: sqlite3.Connection) -> None:
+    # A view that names a dropped column would stop the change.
+    for view in ("v_case_details", "v_task_details"):
+        conn.execute(f"DROP VIEW IF EXISTS {view}")
+    conn.execute("ALTER TABLE cases DROP COLUMN status")
+    conn.execute("DROP TABLE student_parent_links")
+    # The first three repeat the start of another index; nothing looks tasks up by the others.
+    for index in ("notifications_user", "mood_journals_case_date", "cases_student",
+                  "tasks_deadline", "tasks_completed_at"):
+        conn.execute(f"DROP INDEX IF EXISTS idx_{index}")
+
+
+STEPS = [
+    _count_changes_and_finished_tasks,
+    _keep_deadlines_in_one_format,
+    _drop_what_nothing_reads,
+]
+
+
+def _steps_taken(conn: sqlite3.Connection) -> int:
+    return conn.execute("PRAGMA user_version").fetchone()[0]
+
+
+def _keep_copy(conn: sqlite3.Connection) -> None:
+    """Copies "app.db" to "app.before-3.db", after the number of steps it is about to have."""
+    path = Path(conn.execute("PRAGMA database_list").fetchone()["file"])
+    copy = path.with_suffix(f".before-{len(STEPS)}{path.suffix}")
+    if copy.exists():
+        return
+    # Named only once it is whole, so one that was interrupted is made again.
+    unfinished = copy.with_suffix(".part")
+    unfinished.unlink(missing_ok=True)
+    conn.execute("VACUUM INTO ?", (str(unfinished),))
+    unfinished.rename(copy)
 
 
 def migrate(conn: sqlite3.Connection, schema: str) -> None:
     """Brings the database, new or old, to what `schema` says."""
     is_new = conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'users'").fetchone() is None
-    (taken,) = conn.execute("PRAGMA user_version").fetchone()
-    for number, step in enumerate([] if is_new else STEPS[taken:], start=taken + 1):
-        conn.execute("BEGIN IMMEDIATE")
-        step(conn)
-        conn.execute(f"PRAGMA user_version = {number}")
-        conn.commit()
+    if not is_new and _steps_taken(conn) < len(STEPS):
+        _keep_copy(conn)
+        for number, step in enumerate(STEPS, start=1):
+            conn.execute("BEGIN IMMEDIATE")
+            # Asked again for each step: another process may be taking them too.
+            if _steps_taken(conn) < number:
+                step(conn)
+                conn.execute(f"PRAGMA user_version = {number}")
+            conn.commit()
     conn.executescript(f"BEGIN; {schema}\nPRAGMA user_version = {len(STEPS)}; COMMIT;")

@@ -31,33 +31,7 @@ CREATE TABLE IF NOT EXISTS users (
 );
 
 -- =========================================================
--- 2. Student <-> Parent 綁定
--- 支援：
---   一位 Parent 綁多位 Student
---   一位 Student 綁多位 Parent
--- =========================================================
-CREATE TABLE IF NOT EXISTS student_parent_links (
-    link_id        INTEGER PRIMARY KEY AUTOINCREMENT,
-    student_id     INTEGER NOT NULL,
-    parent_id      INTEGER NOT NULL,
-    relationship   TEXT,
-    is_active      INTEGER NOT NULL DEFAULT 1
-                   CHECK (is_active IN (0, 1)),
-    created_at     TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-
-    FOREIGN KEY (student_id)
-        REFERENCES users(user_id)
-        ON DELETE CASCADE,
-
-    FOREIGN KEY (parent_id)
-        REFERENCES users(user_id)
-        ON DELETE CASCADE,
-
-    UNIQUE (student_id, parent_id)
-);
-
--- =========================================================
--- 3. Cases
+-- 2. Cases
 --
 -- 一個 Case：
 --   1 Student
@@ -74,9 +48,6 @@ CREATE TABLE IF NOT EXISTS cases (
     student_id     INTEGER NOT NULL,
     parent_id      INTEGER NOT NULL,
     expert_id      INTEGER NOT NULL,
-
-    status         TEXT NOT NULL DEFAULT 'active'
-                   CHECK (status IN ('active', 'closed')),
 
     -- 這個 Case 的任務、留言或心情每變更一次就加一；畫面比對它就知道要不要重新載入。
     revision       INTEGER NOT NULL DEFAULT 0,
@@ -102,7 +73,7 @@ CREATE TABLE IF NOT EXISTS cases (
 );
 
 -- =========================================================
--- 4. Task Assignment
+-- 3. Task Assignment
 --
 -- 一次「派發任務」建立一筆 assignment。
 -- 一個 assignment 可以包含多筆 tasks。
@@ -130,7 +101,7 @@ CREATE TABLE IF NOT EXISTS task_assignments (
 );
 
 -- =========================================================
--- 5. Tasks
+-- 4. Tasks
 --
 -- 一個 assignment 可以有很多 task。
 --
@@ -160,6 +131,7 @@ CREATE TABLE IF NOT EXISTS tasks (
 
     title          TEXT NOT NULL,
     content        TEXT,
+    -- 台灣時間，格式固定為 'YYYY-MM-DD HH:MM'，所以可以直接比較先後。
     deadline       TEXT,
     is_periodic    INTEGER NOT NULL DEFAULT 0
                    CHECK (is_periodic IN (0, 1)),
@@ -183,7 +155,7 @@ CREATE TABLE IF NOT EXISTS tasks (
 );
 
 -- =========================================================
--- 5b. Notifications（指派／完成提醒）
+-- 5. Notifications（指派／完成提醒）
 -- 一次派發只發一則，掛在其中最先要做的 Task 上。
 -- =========================================================
 CREATE TABLE IF NOT EXISTS notifications (
@@ -221,9 +193,6 @@ CREATE TABLE IF NOT EXISTS notifications (
 CREATE INDEX IF NOT EXISTS idx_users_role
 ON users(role);
 
-CREATE INDEX IF NOT EXISTS idx_notifications_user
-ON notifications(user_id);
-
 CREATE INDEX IF NOT EXISTS idx_notifications_user_unread
 ON notifications(user_id, is_read);
 
@@ -232,7 +201,7 @@ CREATE INDEX IF NOT EXISTS idx_notifications_task
 ON notifications(task_id);
 
 -- =========================================================
--- 5c. Mood journals（學生每日心情札記）
+-- 6. Mood journals（學生每日心情札記）
 -- 每個 Case 同一天只保留一筆，可更新。
 -- =========================================================
 CREATE TABLE IF NOT EXISTS mood_journals (
@@ -257,11 +226,8 @@ CREATE TABLE IF NOT EXISTS mood_journals (
     UNIQUE (case_id, entry_date)
 );
 
-CREATE INDEX IF NOT EXISTS idx_mood_journals_case_date
-ON mood_journals(case_id, entry_date);
-
 -- =========================================================
--- 5d. Task comments（任務留言）
+-- 7. Task comments（任務留言）
 -- 所有任務皆可留言。Expert／Parent 可留言與回覆；Student 僅可閱讀。
 -- parent_comment_id 為 NULL 表示主留言，回覆只掛在主留言下。
 -- =========================================================
@@ -311,15 +277,6 @@ CREATE TABLE IF NOT EXISTS task_comment_reads (
 CREATE INDEX IF NOT EXISTS idx_task_comment_reads_task
 ON task_comment_reads(task_id);
 
-CREATE INDEX IF NOT EXISTS idx_student_parent_student
-ON student_parent_links(student_id);
-
-CREATE INDEX IF NOT EXISTS idx_student_parent_parent
-ON student_parent_links(parent_id);
-
-CREATE INDEX IF NOT EXISTS idx_cases_student
-ON cases(student_id);
-
 CREATE INDEX IF NOT EXISTS idx_cases_parent
 ON cases(parent_id);
 
@@ -335,20 +292,13 @@ ON task_assignments(assigned_by);
 CREATE INDEX IF NOT EXISTS idx_tasks_assignment
 ON tasks(assignment_id);
 
-CREATE INDEX IF NOT EXISTS idx_tasks_deadline
-ON tasks(deadline);
-
-CREATE INDEX IF NOT EXISTS idx_tasks_completed_at
-ON tasks(completed_at);
-
 -- =========================================================
--- 6. View：Case 完整資訊
+-- 8. View：Case 完整資訊
 -- =========================================================
 CREATE VIEW IF NOT EXISTS v_case_details AS
 SELECT
     c.case_id,
     c.case_name,
-    c.status,
     c.revision,
     c.removed_done_count,
 
@@ -372,7 +322,7 @@ JOIN users e
     ON e.user_id = c.expert_id;
 
 -- =========================================================
--- 7. View：Task 完整資訊
+-- 9. View：Task 完整資訊
 -- =========================================================
 CREATE VIEW IF NOT EXISTS v_task_details AS
 SELECT
@@ -418,156 +368,3 @@ JOIN users e
     ON e.user_id = c.expert_id
 JOIN users a
     ON a.user_id = ta.assigned_by;
-
--- =========================================================
--- 8. 常用 SQL 範例
--- 以下全部是註解，不會在初始化時執行
--- =========================================================
-
--- ---------------------------------------------------------
--- A. 建立帳號
--- ---------------------------------------------------------
--- INSERT INTO users (username, display_name, role, email)
--- VALUES ('student001', '學生 A', 'Student', 'student001@example.com');
---
--- INSERT INTO users (username, display_name, role, email)
--- VALUES ('parent001', '家長 A', 'Parent', 'parent001@example.com');
---
--- INSERT INTO users (username, display_name, role, email)
--- VALUES ('expert001', '專家 A', 'Expert', 'expert001@example.com');
-
--- ---------------------------------------------------------
--- B. Student / Parent 綁定
--- ---------------------------------------------------------
--- INSERT INTO student_parent_links (
---     student_id,
---     parent_id,
---     relationship
--- )
--- VALUES (1, 2, 'Mother');
-
--- ---------------------------------------------------------
--- C. 建立 Case
--- 每個 Case 直接指定唯一 Expert
--- ---------------------------------------------------------
--- INSERT INTO cases (
---     case_name,
---     student_id,
---     parent_id,
---     expert_id
--- )
--- VALUES (
---     'Case-S001',
---     1,
---     2,
---     3
--- );
-
--- ---------------------------------------------------------
--- D. 一次派發多個任務
---
--- 建議後端用 transaction：
--- 先建立 assignment，再新增多個 task。
--- ---------------------------------------------------------
--- BEGIN TRANSACTION;
---
--- INSERT INTO task_assignments (
---     case_id,
---     assigned_by
--- )
--- VALUES (
---     1,
---     3
--- );
---
--- 假設後端取得剛建立的 assignment_id = 1
---
--- INSERT INTO tasks (
---     assignment_id,
---     title,
---     content,
---     deadline
--- )
--- VALUES
--- (
---     1,
---     '專注力訓練',
---     '完成今日 20 分鐘訓練',
---     '2026-08-20 18:00:00'
--- ),
--- (
---     1,
---     '完成量表',
---     '完成今日指定量表',
---     '2026-08-20 20:00:00'
--- ),
--- (
---     1,
---     '觀看教學影片',
---     '觀看指定教學影片',
---     '2026-08-21 18:00:00'
--- );
---
--- COMMIT;
-
--- ---------------------------------------------------------
--- E. Student 查自己的全部任務
--- ---------------------------------------------------------
--- SELECT *
--- FROM v_task_details
--- WHERE student_id = 1
--- ORDER BY is_done ASC, deadline ASC;
-
--- ---------------------------------------------------------
--- F. Expert 查自己的 Case
--- ---------------------------------------------------------
--- SELECT *
--- FROM v_case_details
--- WHERE expert_id = 3
--- ORDER BY case_id DESC;
-
--- ---------------------------------------------------------
--- G. Parent 查自己的 Case
--- ---------------------------------------------------------
--- SELECT *
--- FROM v_case_details
--- WHERE parent_id = 2
--- ORDER BY case_id DESC;
-
--- ---------------------------------------------------------
--- H. 查一次派發的全部任務
--- ---------------------------------------------------------
--- SELECT *
--- FROM v_task_details
--- WHERE assignment_id = 1
--- ORDER BY task_id ASC;
-
--- ---------------------------------------------------------
--- I. 完成 Task
---
--- 加 AND completed_at IS NULL
--- 可以確保同一個 Task 只會第一次完成時寫入時間。
--- ---------------------------------------------------------
--- UPDATE tasks
--- SET completed_at = CURRENT_TIMESTAMP,
---     updated_at = CURRENT_TIMESTAMP
--- WHERE task_id = 1
---   AND completed_at IS NULL;
-
--- ---------------------------------------------------------
--- J. 查未完成 Task
--- ---------------------------------------------------------
--- SELECT *
--- FROM v_task_details
--- WHERE student_id = 1
---   AND is_done = 0
--- ORDER BY deadline ASC;
-
--- ---------------------------------------------------------
--- K. 查已完成 Task
--- ---------------------------------------------------------
--- SELECT *
--- FROM v_task_details
--- WHERE student_id = 1
---   AND is_done = 1
--- ORDER BY completed_at DESC;

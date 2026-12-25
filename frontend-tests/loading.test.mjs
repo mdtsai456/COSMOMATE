@@ -39,12 +39,11 @@ test("every font slice is compressed, as its name says", () => {
 
 test("the app's own wording is in the one font slice the page asks for at once", () => {
   const [, preloaded] = read("index.html").match(/rel="preload" href="\/fonts\/([^"]+)"/);
-  const styles = read("fonts/swei-gothic.css");
-  const lastRule = styles.slice(styles.lastIndexOf("@font-face"));
-  assert.ok(lastRule.includes(`/fonts/${preloaded}`), "the slice listed last is the one preloaded");
+  const rule = read("fonts/interface.css");
+  assert.ok(rule.includes(`/fonts/${preloaded}`), "the interface's slice is the one preloaded");
   assert.ok(existsSync(new URL(`fonts/${preloaded}`, frontend)));
 
-  const held = new Set(lastRule.match(/unicode-range: ([^;]+)/)[1].split(", "));
+  const held = new Set(rule.match(/unicode-range: ([^;]+)/)[1].split(", "));
   // A line that is all comment shows nothing, as tools/slice_font.py reads it too.
   const comment = {
     py: /^[ \t]*#.*$/gm,
@@ -224,7 +223,7 @@ function server(there) {
 /** The page shows case 1 as it was at revision 4. */
 function atRevision4() {
   clearSession();
-  const here = { selectedCaseId: 1, tasksCaseId: 1, cases: [{ case_id: 1, revision: 4 }] };
+  const here = { selectedCaseId: 1, tasksCaseId: 1, tasksRevision: 4, cases: [{ case_id: 1, revision: 4 }] };
   Object.assign(state, here);
 }
 
@@ -260,6 +259,41 @@ test("a change that could not be loaded is found again the next time", async () 
   there.down = true;
   await assert.rejects(loadNews(), /無法連線/);
   there.down = false;
+  assert.equal(await loadNews(), true);
+  assert.deepEqual(state.tasks, [{ task_id: 7 }]);
+});
+
+test("an answer that a later one has overtaken is dropped", async () => {
+  atRevision4();
+  server({ revision: 6, tasks: [{ task_id: 6 }] });
+  const quick = globalThis.fetch;
+  const waiting = [];
+  globalThis.fetch = (path) => {
+    const old = path.endsWith("tasks") ? [{ task_id: 5 }] : [];
+    const answer = new Response(JSON.stringify(old));
+    return new Promise((resolve) => waiting.push(() => resolve(answer)));
+  };
+
+  const slow = selectCase(1);
+  globalThis.fetch = quick;
+  await loadNews();
+  waiting.forEach((answer) => answer());
+  await slow;
+
+  assert.deepEqual(state.tasks, [{ task_id: 6 }]);
+});
+
+test("a case that changed while another was asked for in vain is loaded again", async () => {
+  atRevision4();
+  state.cases.push({ case_id: 2, revision: 0 });
+  const there = server({ cases: [{ case_id: 1, revision: 5 }, { case_id: 2, revision: 0 }] });
+  state.selectedCaseId = 2;
+  await loadNews(); // Case 2 comes with the news, and case 1 is known to have changed.
+  assert.equal(state.tasksCaseId, 2);
+
+  // As it was before: the page has case 1, and only its revision is known to be a later one.
+  Object.assign(state, { selectedCaseId: 1, tasksCaseId: 1, tasksRevision: 4 });
+  there.tasks = [{ task_id: 7 }];
   assert.equal(await loadNews(), true);
   assert.deepEqual(state.tasks, [{ task_id: 7 }]);
 });
