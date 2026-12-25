@@ -65,20 +65,31 @@ const icon = (paths) =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
 
 /**
- * Cases that are on their way. Until they arrive the page still shows the case before, and
- * takes no press: its buttons would act on the case that is selected already.
+ * The asking for a case that the page waits for: the one made last, until it ends. Meanwhile
+ * the page still shows the case before, and takes no press: its buttons would act on the case
+ * that is selected already. One made before it keeps nobody waiting, however long it takes.
  */
-let arriving = 0;
+let awaited = null;
 
 /** How long a case may take before the page shows that it waits for one. */
 const SLOW_MS = 150;
 let slow = false;
 let slowTimer;
 
+/** The case stops being awaited: it came, it failed to come, or the user left. */
+function waitNoMore() {
+  awaited = null;
+  clearTimeout(slowTimer);
+  slow = false;
+}
+
+/** Whoever signs in next asked for nothing yet. */
+window.addEventListener("session-end", waitNoMore);
+
 /** Marks the page that is on screen as waiting for a case, or as waiting no more. */
 function markWaiting() {
   const body = document.querySelector(".dash-body");
-  body?.toggleAttribute("inert", arriving > 0);
+  body?.toggleAttribute("inert", Boolean(awaited));
   body?.classList.toggle("is-slow", slow);
 }
 
@@ -463,13 +474,15 @@ async function showCase(caseId, { view = state.view, markRead } = {}) {
   const known = state.cases.some((c) => c.case_id === caseId);
   state.view = view;
   setError("");
-  if (!arriving) {
+  // A page that waits already has been waiting since the case before this one was asked for.
+  if (!awaited) {
     slowTimer = setTimeout(() => {
       slow = true;
       markWaiting();
     }, SLOW_MS);
   }
-  arriving += 1;
+  const asking = {};
+  awaited = asking;
   markWaiting();
   try {
     await markRead?.();
@@ -483,11 +496,7 @@ async function showCase(caseId, { view = state.view, markRead } = {}) {
     if (state.view === view) state.view = viewBefore;
     setError(err.message);
   } finally {
-    arriving -= 1;
-    if (!arriving) {
-      clearTimeout(slowTimer);
-      slow = false;
-    }
+    if (awaited === asking) waitNoMore();
   }
   renderApp();
 }

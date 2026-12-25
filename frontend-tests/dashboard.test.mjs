@@ -23,6 +23,7 @@ const element = () => ({
     },
   },
   setAttribute() {},
+  replaceChildren() {},
   querySelector: () => null,
 });
 
@@ -36,7 +37,7 @@ const toast = {
     this.textContent = "";
   },
 };
-const there = { toast, popstate: null };
+const there = { toast, heard: {} };
 const app = {
   set innerHTML(html) {
     Object.assign(there, { html, body: element(), menu: element(), panel: element() });
@@ -55,7 +56,7 @@ globalThis.history = {
 };
 globalThis.window = {
   addEventListener(type, heard) {
-    if (type === "popstate") there.popstate = heard;
+    (there.heard[type] ??= []).push(heard);
   },
 };
 globalThis.document = {
@@ -67,6 +68,7 @@ globalThis.document = {
       app,
       toast: there.toast,
       notice: element(),
+      "modal-root": element(),
       "case-select": there.menu,
       "notif-panel": there.panel,
       "notif-btn": element(),
@@ -111,22 +113,23 @@ function server(...held) {
 
 /** The ways to another case: the menu, Back, and a notification. */
 const choose = (caseId) => there.menu.bound.change({ target: { value: String(caseId) } });
-const goBackTo = (place) => there.popstate({ state: place });
+const goBackTo = (place) => there.heard.popstate.forEach((heard) => heard({ state: place }));
 const openNotificationOf = (caseId) => {
   const item = { dataset: { notifId: "5", caseId: String(caseId), task: "9" } };
   there.panel.bound.click({ target: { closest: () => item } });
 };
 
 const TASKS_OF_1 = "/cases/1/tasks";
+const TASKS_OF_3 = "/cases/3/tasks";
 const READ = "/notifications/read";
 
-/** An expert with two cases looks at the second one, in `view`. */
+/** An expert with three cases looks at the second one, in `view`. */
 function lookAt(view) {
   clearSession();
   Object.assign(state, {
     token: "theirs",
     user: { role: "Expert", display_name: "專家 A" },
-    cases: [1, 2].map((case_id) => ({ case_id, case_name: `Case ${case_id}`, student_name: "學生" })),
+    cases: [1, 2, 3].map((id) => ({ case_id: id, case_name: `Case ${id}`, student_name: "學生" })),
     selectedCaseId: 2,
     tasksCaseId: 2,
     view,
@@ -134,6 +137,12 @@ function lookAt(view) {
   there.toast.textContent = "";
   history.state = null;
   renderApp();
+}
+
+/** Signing out is announced to everything that keeps something for the user, as app.js does. */
+function signOut() {
+  there.heard["session-end"].forEach((heard) => heard({ detail: "" }));
+  clearSession();
 }
 
 const shown = () => ({ view: state.view, caseId: state.selectedCaseId });
@@ -269,4 +278,55 @@ test("a case that comes before long never dims the page", async () => {
   mock.timers.tick(SLOW_MS - 1);
   assert.deepEqual([...there.body.marks], ["inert"]);
   await again.letGo("/cases/2/tasks");
+});
+
+test("a case that came is not kept waiting by one that was asked for before it", async () => {
+  lookAt("open");
+  const tasks = server(TASKS_OF_1);
+
+  choose(1);
+  mock.timers.tick(SLOW_MS);
+  choose(3);
+  await settled();
+
+  assert.equal(state.selectedCaseId, 3);
+  assert.deepEqual([...there.body.marks], [], "the third case is here, whatever the first does");
+
+  await tasks.fail(TASKS_OF_1);
+  assert.equal(state.selectedCaseId, 3);
+  assert.deepEqual([...there.body.marks], []);
+});
+
+test("the page waits for the case asked for last when one before it ends first", async () => {
+  lookAt("open");
+  const tasks = server(TASKS_OF_1, TASKS_OF_3);
+
+  // The page has been waiting since the first was asked for, and dims by that.
+  choose(1);
+  mock.timers.tick(SLOW_MS - 1);
+  choose(3);
+  mock.timers.tick(1);
+  await tasks.letGo(TASKS_OF_1);
+  assert.deepEqual([...there.body.marks], ["inert", ".is-slow"]);
+
+  await tasks.letGo(TASKS_OF_3);
+  assert.equal(state.selectedCaseId, 3);
+  assert.deepEqual([...there.body.marks], []);
+});
+
+test("a user who signs in does not wait for a case the one before asked for", async () => {
+  lookAt("open");
+  const tasks = server(TASKS_OF_1);
+
+  choose(1);
+  await settled();
+  mock.timers.tick(SLOW_MS);
+  signOut();
+  lookAt("open");
+
+  assert.deepEqual([...there.body.marks], []);
+
+  await tasks.fail(TASKS_OF_1);
+  assert.deepEqual([...there.body.marks], []);
+  assert.equal(there.toast.textContent, "");
 });
