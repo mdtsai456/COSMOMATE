@@ -85,6 +85,7 @@ globalThis.document = {
 };
 
 const { renderApp } = await import("../frontend/js/dashboard.js");
+const { loadDueTasks } = await import("../frontend/js/data.js");
 const { clearSession, state } = await import("../frontend/js/state.js");
 
 /** Waits until what was asked for, let go or failed has been heard of, and the page is drawn. */
@@ -154,6 +155,14 @@ function signOut() {
 }
 
 const shown = () => ({ view: state.view, caseId: state.selectedCaseId });
+const marks = () => [...there.body.marks];
+
+/** The news brings the tasks of the selected case, as when the tab is looked at again. */
+async function bringNews() {
+  server();
+  await loadDueTasks();
+  renderApp();
+}
 
 // The tests say when a case has been on its way for long. The clock is one for all of them: the
 // page keeps the timer of a message it showed, and stopping that on a clock set up anew would
@@ -454,4 +463,82 @@ test("deleting a task that someone else deleted meanwhile draws the page again",
   there.boards.bound.click({ target: { closest: () => button } });
 
   assert.equal(there.drawn, drawn + 1);
+});
+
+test("a case whose tasks came with the news is waited for no more", async () => {
+  lookAt("history");
+  const stuck = server(TASKS_OF_1);
+
+  goBackTo({ view: "open", caseId: 1 });
+  await settled();
+  mock.timers.tick(SLOW_MS);
+  assert.deepEqual(marks(), ["inert", ".is-slow"]);
+
+  await bringNews();
+  assert.equal(state.tasksCaseId, 1);
+  assert.deepEqual(marks(), [], "the case is on the page, which takes presses again");
+
+  // Its own asking fails at last. The case is here, so nothing is amiss.
+  await stuck.fail(TASKS_OF_1);
+  assert.equal(state.selectedCaseId, 1);
+  assert.equal(there.toast.textContent, "");
+  assert.deepEqual(marks(), []);
+});
+
+test("its view comes with it when its own asking ends well", async () => {
+  lookAt("history");
+  const stuck = server(TASKS_OF_1);
+
+  goBackTo({ view: "open", caseId: 1 });
+  await settled();
+  await bringNews();
+  await stuck.letGo(TASKS_OF_1);
+
+  assert.deepEqual(shown(), { view: "open", caseId: 1 });
+  assert.deepEqual(marks(), []);
+});
+
+test("the case asked for after it is waited for from then on", async () => {
+  lookAt("open");
+  server(TASKS_OF_1);
+
+  choose(1);
+  await settled();
+  mock.timers.tick(SLOW_MS);
+  await bringNews();
+  server(TASKS_OF_3);
+  choose(3);
+  await settled();
+
+  assert.deepEqual(marks(), ["inert"], "it has not been long for this one");
+  mock.timers.tick(SLOW_MS);
+  assert.deepEqual(marks(), ["inert", ".is-slow"]);
+});
+
+test("a case that is on the page stays in use while it is asked for again", async () => {
+  lookAt("history");
+  const tasks = server("/cases/2/tasks");
+
+  openNotificationOf(2);
+  await settled();
+  mock.timers.tick(SLOW_MS);
+  assert.deepEqual(marks(), []);
+
+  // It does not come by itself: if the asking fails, that is told.
+  await tasks.fail("/cases/2/tasks");
+  assert.deepEqual(shown(), { view: "history", caseId: 2 });
+  assert.equal(there.toast.textContent, OFFLINE);
+});
+
+test("a case on the page is waited for while another one is the selected case", async () => {
+  lookAt("open");
+  server(TASKS_OF_1, READ);
+
+  choose(1);
+  await settled();
+  openNotificationOf(2);
+  await settled();
+
+  assert.equal(state.selectedCaseId, 1);
+  assert.deepEqual(marks(), ["inert"], "a press would act on the case that is selected");
 });

@@ -71,6 +71,15 @@ const icon = (paths) =>
  */
 let awaited = null;
 
+/**
+ * Whether the page still lacks the case it waits for. That case's tasks may come another way
+ * than by its asking, with the news, and the page that shows them has nothing left to wait for.
+ */
+function lacksAwaited() {
+  const caseId = awaited?.caseId;
+  return Boolean(awaited) && (state.selectedCaseId !== caseId || state.tasksCaseId !== caseId);
+}
+
 /** How long a case may take before the page shows that it waits for one. */
 const SLOW_MS = 150;
 let slow = false;
@@ -89,8 +98,9 @@ window.addEventListener("session-end", waitNoMore);
 /** Marks the page that is on screen as waiting for a case, or as waiting no more. */
 function markWaiting() {
   const body = document.querySelector(".dash-body");
-  body?.toggleAttribute("inert", Boolean(awaited));
-  body?.classList.toggle("is-slow", slow);
+  const waits = lacksAwaited();
+  body?.toggleAttribute("inert", waits);
+  body?.classList.toggle("is-slow", waits && slow);
 }
 
 export function renderApp() {
@@ -133,10 +143,14 @@ export function renderApp() {
   bindMoodCard();
 }
 
-/** Whether the user is in the middle of something that rendering the page again would discard. */
+/**
+ * Whether the user is in the middle of something that rendering the page again would discard.
+ * A page that waits for another case takes no press, so nothing on it is being filled in.
+ */
 export function isBusy() {
+  const filling = ".dash-body:not([inert]) form, textarea:focus";
   return Boolean(
-    document.querySelector("form, dialog[open], textarea:focus, #notif-panel:not([hidden])")
+    document.querySelector(`${filling}, dialog[open], #notif-panel:not([hidden])`)
   );
 }
 
@@ -476,14 +490,17 @@ async function showCase(caseId, { view = state.view, markRead } = {}) {
   const viewNow = state.view;
   setError("");
   // A page that waits already has been waiting since the case before this one was asked for.
-  if (!awaited) {
+  if (!lacksAwaited()) {
+    waitNoMore();
     slowTimer = setTimeout(() => {
       slow = true;
       markWaiting();
     }, SLOW_MS);
   }
-  const asking = {};
+  const asking = { caseId };
   awaited = asking;
+  // A case that is on the page already is asked for again. Only another one can come by itself.
+  const lacked = lacksAwaited();
   markWaiting();
   try {
     await markRead?.();
@@ -498,7 +515,8 @@ async function showCase(caseId, { view = state.view, markRead } = {}) {
     if (state.view === viewNow) state.view = view;
   } catch (err) {
     if (awaited !== asking) return;
-    setError(err.message);
+    // Its tasks may have come all the same, with the news. Then the case is here.
+    if (!lacked || lacksAwaited()) setError(err.message);
   } finally {
     if (awaited === asking) waitNoMore();
   }
