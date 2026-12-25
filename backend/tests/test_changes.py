@@ -109,9 +109,23 @@ def test_a_plan_ends_without_what_was_finished(client: TestClient, people) -> No
     assert len(left()) == 1
 
 
+def _shape(conn: sqlite3.Connection) -> dict[str, set[str]]:
+    """The tables, views and indexes, each with its columns."""
+    names = conn.execute("SELECT name FROM sqlite_master WHERE type != 'trigger'").fetchall()
+    return {
+        name: {row["name"] for row in conn.execute(f"PRAGMA table_xinfo('{name}')")}
+        for (name,) in names
+    }
+
+
 def test_a_database_from_before_is_brought_up_to_date(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "new.db"))
+    init_db()
+    with closing(get_connection()) as conn:
+        new = _shape(conn)
+
     monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "old.db"))
     with closing(sqlite3.connect(tmp_path / "old.db")) as old:
         old.executescript(Path(__file__).with_name("schema_before_versions.sql").read_text("utf-8"))
@@ -121,7 +135,12 @@ def test_a_database_from_before_is_brought_up_to_date(
             VALUES (1, 's', '學生', 'Student'), (2, 'p', '家長', 'Parent'), (3, 'e', '專家', 'Expert');
             INSERT INTO cases (case_id, student_id, parent_id, expert_id) VALUES (1, 1, 2, 3);
             INSERT INTO task_assignments (assignment_id, case_id, assigned_by) VALUES (1, 1, 3), (2, 1, 3);
-            INSERT INTO tasks (task_id, assignment_id, title) VALUES (1, 1, 'a'), (2, 1, 'b'), (3, 2, 'c');
+            INSERT INTO student_parent_links (student_id, parent_id) VALUES (1, 2);
+            INSERT INTO tasks (task_id, assignment_id, title, content, deadline) VALUES
+                (1, 1, 'a', NULL, '2026-08-20 18:00:00'), (2, 1, 'b', '內容', '下週三'),
+                (3, 2, 'c', NULL, '2026/8/5'), (4, 2, 'd', NULL, '交作業 2026.8.5 9:30'),
+                (5, 2, 'e', NULL, '2026-08-20T10:00Z'), (6, 2, 'f', NULL, '2026-02-30'),
+                (7, 2, 'g', '內容', NULL), (8, 2, 'h', '內容', ' ');
             INSERT INTO notifications (user_id, type, task_id, case_id, actor_id) VALUES
                 (1, 'task_assigned', 1, 1, 3), (1, 'task_assigned', 2, 1, 3),
                 (2, 'task_assigned', 1, 1, 3), (2, 'task_assigned', 2, 1, 3),
@@ -142,4 +161,21 @@ def test_a_database_from_before_is_brought_up_to_date(
             ]
             case = conn.execute("SELECT revision, removed_done_count FROM v_case_details").fetchone()
             assert tuple(case) == (0, 0)
+            tasks = conn.execute("SELECT deadline, content FROM tasks ORDER BY task_id")
+            assert [tuple(row) for row in tasks] == [
+                ("2026-08-20 18:00", None),
+                (None, "內容\n截止時間：下週三"),
+                ("2026-08-05 18:00", None),
+                ("2026-08-05 09:30", "截止時間：交作業 2026.8.5 9:30"),
+                ("2026-08-20 18:00", None),
+                (None, "截止時間：2026-02-30"),
+                (None, "內容"),
+                (None, "內容"),
+            ]
+            assert _shape(conn) == new
             assert conn.execute("PRAGMA user_version").fetchone()[0] == len(STEPS)
+
+    with closing(sqlite3.connect(tmp_path / f"old.before-{len(STEPS)}.db")) as copy:
+        assert copy.execute("SELECT deadline FROM tasks WHERE task_id = 2").fetchone() == ("下週三",)
+        assert copy.execute("SELECT status FROM cases").fetchone() == ("active",)
+    assert not list(tmp_path.glob("new.before-*")), "a new database has nothing to keep"

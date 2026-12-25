@@ -4,6 +4,7 @@ from typing import Annotated, Any, Literal, Self
 
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints, model_validator
 
+from app import taiwan
 
 Role = Literal["Student", "Parent", "Expert", "Admin"]
 
@@ -17,6 +18,10 @@ def optional_text(max_length: int) -> Any:
     text = Annotated[str, StringConstraints(strip_whitespace=True, max_length=max_length)]
     return Annotated[text | None, AfterValidator(lambda given: given or None)]
 
+
+Deadline = Annotated[
+    optional_text(40), AfterValidator(lambda given: given and taiwan.read_deadline(given))
+]
 
 # The largest number SQLite can look for.
 Id = Annotated[int, Field(ge=1, le=2**63 - 1)]
@@ -54,7 +59,6 @@ class AdminUserOut(BaseModel):
 class CaseOut(BaseModel):
     case_id: int
     case_name: str | None
-    status: str
     student_id: int
     student_name: str
     parent_id: int
@@ -76,7 +80,7 @@ class CaseCreateRequest(BaseModel):
 class TaskItemIn(BaseModel):
     title: Title
     content: optional_text(2000) = None
-    deadline: optional_text(100) = None
+    deadline: Deadline = None
 
 
 class RecurringPlanIn(BaseModel):
@@ -125,7 +129,7 @@ class TaskUpdateRequest(BaseModel):
     # May be left out, but never null: every task has a title.
     title: Title = ""
     content: optional_text(2000) = None
-    deadline: optional_text(100) = None
+    deadline: Deadline = None
 
 
 class CommentCreateRequest(BaseModel):

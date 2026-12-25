@@ -3,6 +3,7 @@
     python -m app.accounts add student010 Student "學生 J"
     python -m app.accounts password student010
     python -m app.accounts disable student010
+    python -m app.accounts enable student010
 """
 
 from __future__ import annotations
@@ -33,7 +34,7 @@ def ask_password() -> str:
 def main(arguments: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="python -m app.accounts")
     commands = parser.add_subparsers(dest="command", required=True)
-    for command in ("add", "password", "disable"):
+    for command in ("add", "password", "disable", "enable"):
         commands.add_parser(command).add_argument("username")
     commands.choices["add"].add_argument("role", choices=get_args(Role))
     commands.choices["add"].add_argument("display_name")
@@ -56,7 +57,7 @@ def main(arguments: list[str] | None = None) -> None:
             change, value = (
                 ("password_hash", hash_password(ask_password()))
                 if asked.command == "password"
-                else ("is_active", 0)
+                else ("is_active", asked.command == "enable")
             )
             changed = conn.execute(
                 f"UPDATE users SET {change} = ?, updated_at = CURRENT_TIMESTAMP WHERE username = ?",

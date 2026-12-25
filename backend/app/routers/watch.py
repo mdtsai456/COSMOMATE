@@ -10,19 +10,12 @@ from fastapi import APIRouter, Header, HTTPException, Request, Response
 from pydantic import BaseModel
 
 from app.db import Database
-from app.taiwan import TAIWAN_TIME
+from app.taiwan import TAIWAN_TIME, as_deadline
 
 router = APIRouter(prefix="/watch", tags=["watch"])
 log = logging.getLogger("uvicorn.error")
 NO_STORE = {"Cache-Control": "no-store"}
 LEAD_TIME = timedelta(minutes=5)
-# A deadline is free text. Dates are read as leniently as the dashboard reads them;
-# one without a time is due at 18:00, the time recurring tasks are given.
-DEADLINE = re.compile(
-    r"(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})"
-    r"(?:[ T]+(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?\s*(Z|[+-]\d{2}:?\d{2})?)?"
-)
-DEFAULT_DUE_HOUR = 18
 
 
 class WatchReminder(BaseModel):
@@ -41,29 +34,10 @@ def verify_watch_key(key: str | None, client: str) -> None:
         raise HTTPException(401, "Invalid watch credential", headers=NO_STORE)
 
 
-def due_time(deadline: str | None) -> datetime | None:
-    found = DEADLINE.search(deadline or "")
-    if not found:
-        return None
-    year, month, day, hour, minute, second, zone = found.groups()
-    if zone in (None, "Z"):
-        tzinfo = timezone.utc if zone else TAIWAN_TIME
-    else:
-        offset = timedelta(hours=int(zone[1:3]), minutes=int(zone[-2:]))
-        tzinfo = timezone(-offset if zone[0] == "-" else offset)
-    try:
-        due = datetime(
-            int(year),
-            int(month),
-            int(day),
-            DEFAULT_DUE_HOUR if hour is None else int(hour),
-            int(minute or 0),
-            int(second or 0),
-            tzinfo=tzinfo,
-        )
-        return due.astimezone(timezone.utc)
-    except (ValueError, OverflowError):
-        return None
+def notify_at(deadline: str, now: datetime) -> str:
+    """Shortly before the deadline; inside that time the reminder is already late, so now."""
+    due = datetime.fromisoformat(deadline).replace(tzinfo=TAIWAN_TIME)
+    return max(due - LEAD_TIME, now).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 @router.get("/students/{student_code}/reminders", response_model=list[WatchReminder])
@@ -85,28 +59,25 @@ def student_reminders(
     ).fetchone()
     if student is None:
         raise not_available
+    now = datetime.now(TAIWAN_TIME)
     rows = conn.execute(
         """
         SELECT t.task_id, t.title, t.deadline
         FROM cases c
         JOIN task_assignments a ON a.case_id = c.case_id
         JOIN tasks t ON t.assignment_id = a.assignment_id
-        WHERE c.student_id = ? AND c.status = 'active' AND t.completed_at IS NULL
+        WHERE c.student_id = ? AND t.completed_at IS NULL AND t.deadline > ?
+        ORDER BY t.deadline, t.task_id
         """,
-        (student["user_id"],),
-    ).fetchall()
-
-    now = datetime.now(timezone.utc)
-    reminders = []
-    for row in rows:
-        due = due_time(row["deadline"])
-        if due is not None and due > now:
-            # Inside the lead time the reminder is already late, so it is due now.
-            reminders.append(WatchReminder(
-                student_id=student_code,
-                task_id=row["task_id"],
-                task_name=row["title"],
-                notify_at=max(due - LEAD_TIME, now).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            ))
+        (student["user_id"], as_deadline(now)),
+    )
     response.headers.update(NO_STORE)
-    return sorted(reminders, key=lambda item: (item.notify_at, item.task_id))
+    return [
+        WatchReminder(
+            student_id=student_code,
+            task_id=row["task_id"],
+            task_name=row["title"],
+            notify_at=notify_at(row["deadline"], now),
+        )
+        for row in rows
+    ]

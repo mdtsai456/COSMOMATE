@@ -35,6 +35,8 @@ def test_an_account_is_added_given_a_password_and_disabled(
 
     accounts.main(["disable", "student010"])
     assert _status(client, "student010", "second-secret") == 401
+    accounts.main(["enable", "student010"])
+    login(client, "student010", "second-secret")
 
 
 @pytest.mark.parametrize(

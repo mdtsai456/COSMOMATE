@@ -6,7 +6,8 @@ import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
 
-from app.routers.assignments import expand_recurring_dates, parse_start_date
+from app.routers.assignments import expand_recurring_dates, expand_recurring_task
+from app.schemas import RecurringPlanIn, TaskItemIn
 from tests.conftest import auth_header, login, primary_case_id
 
 
@@ -88,5 +89,10 @@ def test_a_plan_without_a_start_date_starts_on_the_day_it_is_in_taiwan(
             return datetime(2026, 8, 18, 23, 30, tzinfo=timezone.utc).astimezone(tz)
 
     monkeypatch.setattr("app.taiwan.datetime", LateEvening)
-    assert parse_start_date(None) == date(2026, 8, 19)
-    assert parse_start_date("2026/8/5") == date(2026, 8, 5)
+    plan = RecurringPlanIn(daily_duration="30分鐘", times_per_week=1, weeks=2)
+
+    def due(**task: str) -> list[str | None]:
+        return [item.deadline for item in expand_recurring_task(TaskItemIn(title="a", **task), plan)]
+
+    assert due() == ["2026-08-19 18:00", "2026-08-26 18:00"]
+    assert due(deadline="2026-08-05T20:30") == ["2026-08-05 20:30", "2026-08-12 20:30"]

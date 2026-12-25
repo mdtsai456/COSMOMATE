@@ -31,6 +31,30 @@ def test_overlong_task_text_is_refused(client: TestClient, task: dict[str, str])
     assert resp.status_code == 422
 
 
+@pytest.mark.parametrize(
+    ("given", "kept"),
+    [
+        ("2026-08-20", "2026-08-20 18:00"),
+        ("2026-08-20T09:30", "2026-08-20 09:30"),
+        ("2026-08-20 09:30:59", "2026-08-20 09:30"),
+        ("2026-08-20T20:00Z", "2026-08-21 04:00"),
+        (" ", None),
+        ("下週三", 422),
+        ("2026-02-30", 422),
+        ("9999-12-31T23:00Z", 422),
+    ],
+)
+def test_a_deadline_is_kept_in_one_format(
+    client: TestClient, given: str, kept: str | int | None
+) -> None:
+    expert = login(client, "expert001")
+    path = f"/cases/{primary_case_id(client, expert)}/assignments"
+    task = {"title": "任務", "deadline": given}
+    resp = client.post(path, headers=auth_header(expert), json={"tasks": [task]})
+    answer = resp.json()["tasks"][0]["deadline"] if resp.status_code == 200 else resp.status_code
+    assert answer == kept
+
+
 def test_a_plan_takes_the_longest_content_and_only_one_task(client: TestClient) -> None:
     expert = login(client, "expert001")
     path = f"/cases/{primary_case_id(client, expert)}/assignments"

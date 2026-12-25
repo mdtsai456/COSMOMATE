@@ -342,7 +342,6 @@ a {
   border-radius: 999px;
   background: none;
   color: var(--amber);
-  font-weight: 700;
 }
 
 .notice button:hover:not(:disabled) {
