@@ -8,8 +8,8 @@ Expert／Parent／Student 任務指派後端（MVP）。
 
 ```
 Login (JWT)
-  ├─ Expert → Cases → Assign（派發）
-  ├─ Parent → Cases → Contract（= Assign）
+  ├─ Expert → Cases → 指派任務
+  ├─ Parent → Cases → 指派任務
   └─ Student → Cases → Execute（完成任務）
                          ↓
               Expert／Parent 查看任務進度
@@ -19,7 +19,7 @@ Login (JWT)
 
 - 使用專案根目錄 `Dockerfile`（監聽 `$PORT`，預設 8080）
 - 正式服務從 GitHub 的 `main` 分支自動部署。
-- 登入憑證以環境變數 `JWT_SECRET` 簽署。未設定時每次啟動會隨機產生，重新啟動後使用者需重新登入。
+- 登入憑證以環境變數 `JWT_SECRET` 簽署。未設定時每次啟動會隨機產生，重新啟動後使用者需重新登入。登入維持 30 天，更換密碼或停用帳號會立即使先前的登入失效。
 - SQLite 使用 `DATABASE_PATH=/data/app.db`，持久化磁碟掛載於 `/data`。
 
 正式服務每日台灣時間 03:00 以 SQLite 線上備份功能建立一致性副本，存放在獨立的私有 Bucket `cosmomate-sqlite-backups`。物件路徑為 `sqlite/YYYY-MM-DD.db`。服務啟動時會檢查最近一次應執行的備份，失敗時每五分鐘重試。排程需保持服務運行。
@@ -83,7 +83,7 @@ API 文件：http://127.0.0.1:8000/docs
 - `img/`：所有圖片（WebP，已裁成畫面上實際使用的大小）
 - `fonts/`：依 `unicode-range` 切成一百多份的字型，瀏覽器只下載畫面用到的字。介面本身的用字（前端文案、後端訊息、示範資料）集中在一份約 80 KB 的檔案，所以示範帳號的整個儀表板只需要這一份；其餘各份只在使用者輸入了其他字時才下載
 
-登入後為儀表板：左側切換檢視（任務清單／歷史紀錄；Expert 另有狀態追蹤，Student 另有達成成就）、完成度與月曆、任務列表、通知鈴鐺紅點；點通知會切到該 Case 並捲到那一筆任務。寬度不足時左側導覽會縮成圖示列，手機上則移到畫面底部。Expert 可用 Case 選單旁的「＋」新增 Case（綁定 Student + Parent）；Expert／Parent 可 Assign／Contract 任務。
+登入後為儀表板：左側切換檢視（任務清單／歷史紀錄；Expert 另有狀態追蹤，Student 另有達成成就）、完成度與月曆、任務列表、通知鈴鐺紅點；點通知會切到該 Case 並捲到那一筆任務。寬度不足時左側導覽會縮成圖示列，手機上則移到畫面底部。Expert 可用 Case 選單旁的「＋」新增 Case（綁定 Student + Parent）；Expert／Parent 可指派任務。任務清單依時間分成逾期、今天、沒有期限、之後與已完成；完成度只計算到今天為止的任務。點月曆上有任務的日期，清單只顯示那一天的任務。
 
 頁面不載入任何外部網站的資源，回應帶有對應的 Content-Security-Policy。字型檔以內容雜湊命名並長期快取，其餘檔案每次都向伺服器確認是否更新；文字類回應以 gzip 壓縮。
 
@@ -128,7 +128,8 @@ uv run tools/slice_font.py --all
 | GET | `/users?role=Student\|Parent` | **Expert／Admin** 列出可綁定的使用者 |
 | GET | `/cases/{id}/moods` | Case 心情札記列表（Student／Parent／Expert） |
 | PUT | `/cases/{id}/moods` | **僅本案 Student** 寫入／更新當天心情（emoji + 短話） |
-| POST | `/cases/{id}/assignments` | Parent／Expert 派發（Contract = Assign）；會通知 Student 與對方成人，一次派發只通知一則 |
+| POST | `/cases/{id}/assignments` | Parent／Expert 派發；會通知 Student 與對方成人，一次派發只通知一則 |
+| DELETE | `/cases/{id}/assignments/{assignment_id}` | **僅當初指派人**刪除這次派發中未完成的任務；已完成的保留 |
 | PATCH | `/tasks/{id}` | **僅當初指派人**更新未完成任務 |
 | DELETE | `/tasks/{id}` | **僅當初指派人**刪除任務 |
 | POST | `/tasks/{id}/complete` | Student 標記完成；會通知 Expert 與 Parent |

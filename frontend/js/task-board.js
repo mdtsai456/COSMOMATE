@@ -1,30 +1,55 @@
 import { api, setError, submitOnce } from "./api.js";
 import { commentPanel } from "./comments.js";
 import { changeTasks, keepComments, loadNews, loadTasks } from "./data.js";
-import { deadlineInputValue, deadlineOrder, dueLabel } from "./dates.js";
+import { dayLabel, deadlineInputValue, deadlineKey, deadlineOrder, dueLabel } from "./dates.js";
 import { escapeHtml } from "./html.js";
 import { confirmDelete } from "./modals.js";
 import { keepingInput } from "./page.js";
 import { isDone } from "./progress.js";
-import { closeComments, state } from "./state.js";
+import { closeComments, ROLE_NAMES, state } from "./state.js";
 import { offerUndo } from "./undo.js";
 
 const soonestFirst = (a, b) =>
   deadlineOrder(a.deadline).localeCompare(deadlineOrder(b.deadline)) || a.task_id - b.task_id;
+
+/** Where an open task stands in time. One without a day it is due can be done at any time. */
+function timing(t) {
+  if (isDone(t)) return "done";
+  return deadlineKey(t.deadline) ? dueLabel(t.deadline).state || "later" : "undated";
+}
+const during = (when) => (t) => timing(t) === when;
 const lastFinishedFirst = (a, b) => b.completed_at.localeCompare(a.completed_at);
 
 /** The lists tasks are sorted into. Without `order`, the newest task comes first. */
 const BOARDS = {
-  open: { title: "未完成", holds: (t) => !isDone(t), order: soonestFirst, startsOpen: true },
+  overdue: { title: "逾期", holds: during("overdue"), order: soonestFirst, startsOpen: true, hideWhenEmpty: true },
+  today: { title: "今天", holds: during("today"), order: soonestFirst, startsOpen: true },
+  undated: { title: "沒有期限", holds: during("undated"), startsOpen: true, hideWhenEmpty: true },
+  later: { title: "之後", holds: during("later"), order: soonestFirst, hideWhenEmpty: true },
   done: { title: "已完成", holds: isDone, order: lastFinishedFirst, hideWhenEmpty: true },
+  /** What is due on the day chosen on the calendar, finished or not. */
+  day: {
+    get title() {
+      return dayLabel(state.calendarDay);
+    },
+    holds: (t) => deadlineKey(t.deadline) === state.calendarDay,
+    order: soonestFirst,
+    startsOpen: true,
+  },
   expert: { title: "專家指派", holds: (t) => t.assigned_by_role === "Expert" },
   parent: { title: "家長指派", holds: (t) => t.assigned_by_role === "Parent" },
 };
 
-const BOARDS_BY_VIEW = { open: ["open", "done"], history: ["expert", "parent"] };
+/** The boards of the view on screen; none in a view without tasks. */
+function boardNames() {
+  if (state.view === "history") return ["expert", "parent"];
+  if (state.view !== "open") return [];
+  return state.calendarDay ? ["day"] : ["overdue", "today", "undated", "later", "done"];
+}
 
 const EMPTY = {
-  open: "沒有未完成的任務",
+  today: "今天沒有要完成的任務",
+  day: "這一天沒有任務",
   expert: "專家還沒有指派任務",
   parent: "家長還沒有指派任務",
 };
@@ -80,10 +105,10 @@ function taskRow(t, index, inPile = false) {
           <h4>${escapeHtml(t.title)}</h4>
           ${t.content ? `<p>${escapeHtml(t.content)}</p>` : ""}
           <div class="task-meta">
-            ${state.view === "history" ? `<span class="tag${done ? " tag--done" : ""}">${done ? "已完成" : "未完成"}</span>` : ""}
+            ${state.view === "history" || state.calendarDay ? `<span class="tag${done ? " tag--done" : ""}">${done ? "已完成" : "未完成"}</span>` : ""}
             ${t.is_periodic ? `<span class="tag tag--periodic">週期</span>` : ""}
             ${dueTag(t)}
-            ${isStudent ? "" : `<span>${escapeHtml(t.assigned_by_name)}（${t.assigned_by_role}）指派</span>`}
+            ${isStudent ? "" : `<span>${escapeHtml(t.assigned_by_name)}（${ROLE_NAMES[t.assigned_by_role]}）指派</span>`}
           </div>
         </div>
         ${inPile ? "" : taskActions(t)}
@@ -163,7 +188,7 @@ export function renderTaskBoards() {
   const boards = document.getElementById("task-boards");
   if (boards?.dataset.drawnFor !== state.view) return;
   keepingInput(() => {
-    boards.innerHTML = BOARDS_BY_VIEW[state.view].map(board).join("");
+    boards.innerHTML = boardNames().map(board).join("");
   });
 }
 
@@ -213,7 +238,7 @@ function toggleBoard(element) {
  */
 export function revealTask(taskId) {
   const task = state.tasks.find((t) => t.task_id === taskId);
-  const name = task && BOARDS_BY_VIEW[state.view]?.find((board) => BOARDS[board].holds(task));
+  const name = task && boardNames().find((board) => BOARDS[board].holds(task));
   if (!name) return;
   state.boardsOpen[name] = true;
   renderTaskBoards();
@@ -275,23 +300,38 @@ const ACTIONS = {
     // Someone else deleted it, and the page has not been drawn since. Now it is.
     if (!task) return onSaved();
     const next = neighbour(button);
+    /** Deletes the tasks in `going`, which is what the server does when asked at `path`. */
+    const remove = (path, going) => async (close) => {
+      // The dialog goes before the page is drawn, also when the task turns out to be gone.
+      const drawn = () => {
+        close();
+        onSaved();
+      };
+      await ask(drawn, path, { method: "DELETE" });
+      changeTasks((tasks) => tasks.filter((t) => !going.includes(t.task_id)));
+      // Their notifications went with them.
+      await loadNews().catch(() => {});
+      drawn();
+      focusButton(next, "delete");
+    };
+    const one = remove(`/tasks/${taskId}`, [taskId]);
+    const rest = state.tasks.filter((t) => t.assignment_id === task.assignment_id && !isDone(t));
+    if (!task.is_periodic || isDone(task) || rest.length < 2) {
+      confirmDelete({
+        title: "刪除這個任務？",
+        body: `「${task.title}」和它的留言會一併刪除，無法復原。`,
+        action: "刪除任務",
+        run: one,
+      });
+      return;
+    }
+    const plan = `/cases/${state.selectedCaseId}/assignments/${task.assignment_id}`;
     confirmDelete({
-      title: "刪除這個任務？",
-      body: `「${task.title}」和它的留言會一併刪除，無法復原。`,
-      action: "刪除任務",
-      run: async (close) => {
-        // The dialog goes before the page is drawn, also when the task turns out to be gone.
-        const drawn = () => {
-          close();
-          onSaved();
-        };
-        await ask(drawn, `/tasks/${taskId}`, { method: "DELETE" });
-        changeTasks((tasks) => tasks.filter((t) => t.task_id !== taskId));
-        // Its notifications went with it.
-        await loadNews().catch(() => {});
-        drawn();
-        focusButton(next, "delete");
-      },
+      title: "刪除這一次，還是整個計畫？",
+      body: `「${task.title}」還有 ${rest.length} 次沒有完成。任務和留言刪除後無法復原，已經完成的會保留。`,
+      action: "只刪這一次",
+      run: one,
+      more: { action: `刪除剩下的 ${rest.length} 次`, run: remove(plan, rest.map((t) => t.task_id)) },
     });
   },
   edit: (taskId) => {

@@ -97,3 +97,29 @@ def create_assignment(
         "case_id": case_id,
         "tasks": fetch_tasks(conn, user["user_id"], "ta.assignment_id", assignment_id),
     }
+
+
+@router.delete("/{case_id}/assignments/{assignment_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_open_tasks(case_id: Id, assignment_id: Id, user: CurrentUser, conn: Database) -> None:
+    """Ends an assignment: what is not finished goes, and what is finished stays."""
+    require_case(conn, case_id, user)
+    assignment = conn.execute(
+        "SELECT assigned_by FROM task_assignments WHERE assignment_id = ? AND case_id = ?",
+        (assignment_id, case_id),
+    ).fetchone()
+    if assignment is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "找不到這次指派")
+    if assignment["assigned_by"] != user["user_id"]:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "只有指派這些任務的人可以刪除")
+    conn.execute(
+        "DELETE FROM tasks WHERE assignment_id = ? AND completed_at IS NULL", (assignment_id,)
+    )
+    conn.execute(
+        """
+        DELETE FROM task_assignments
+        WHERE assignment_id = :id AND NOT EXISTS (SELECT 1 FROM tasks WHERE assignment_id = :id)
+        """,
+        {"id": assignment_id},
+    )
+    record_change(conn, case_id)
+    conn.commit()

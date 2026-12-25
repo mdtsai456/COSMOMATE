@@ -1,6 +1,6 @@
 import { formatTime } from "./dates.js";
 import { escapeHtml } from "./html.js";
-import { state } from "./state.js";
+import { ROLE_NAMES, state } from "./state.js";
 
 function replyForm(comment) {
   return `
@@ -20,7 +20,7 @@ function commentItem(comment, canReply) {
   return `
     <li class="comment-item">
       <div class="comment-head">
-        <span class="tag">${comment.author_role}</span>
+        <span class="tag">${ROLE_NAMES[comment.author_role]}</span>
         <strong>${escapeHtml(comment.author_name)}</strong>
         <small>${formatTime(comment.created_at)}</small>
       </div>

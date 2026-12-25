@@ -29,7 +29,7 @@ def login(body: LoginRequest, conn: Database) -> LoginResponse:
     forget(body.username)
 
     return LoginResponse(
-        access_token=create_access_token(user["user_id"], user["role"]),
+        access_token=create_access_token(user["user_id"], known_hash),
         user_id=user["user_id"],
         role=user["role"],
     )

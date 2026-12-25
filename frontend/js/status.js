@@ -202,7 +202,7 @@ export function statusSection() {
           <div class="status-chart-head">
             <div>
               <p class="card-title">任務完成度</p>
-              <p class="note">各天截止的任務完成了多少，全部任務為 ${stats.pct}%</p>
+              <p class="note">各天截止的任務完成了多少，到今天為止共 ${stats.pct}%</p>
             </div>
           </div>
           ${taskBars(report.dailyTasks)}
