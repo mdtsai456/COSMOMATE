@@ -381,7 +381,7 @@ test("an assignment is sent to the case its dialog was opened in", async () => {
   const asked = assigning([{ task_id: 9 }]);
   const handedOn = [];
   Object.assign(state, { selectedCaseId: 1, tasks: [{ task_id: 3 }] });
-  openAssign("Assign", (task) => handedOn.push(task));
+  openAssign((task) => handedOn.push(task));
   const opened = there.dialog;
   opened.form.elements.title.value = " 專注力訓練 ";
 
@@ -407,7 +407,7 @@ test("what was assigned comes first on the page; the task to do first is handed 
   assigning([{ task_id: 9 }, { task_id: 8 }]);
   const handedOn = [];
   Object.assign(state, { selectedCaseId: 1, tasks: [{ task_id: 8 }, { task_id: 3 }] });
-  openAssign("Assign", (task) => handedOn.push(task));
+  openAssign((task) => handedOn.push(task));
   const opened = there.dialog;
   opened.form.elements.title.value = "專注力訓練";
 

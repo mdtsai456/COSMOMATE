@@ -43,8 +43,9 @@ test("what people write is shown as text, never as HTML", () => {
   assert.doesNotMatch(commentPanel(), /<img/);
 });
 
-test("the calendar marks one-off and periodic deadlines, and its days are not buttons", () => {
+test("the calendar marks one-off and periodic deadlines, and its days with tasks can be pressed", () => {
   state.calendarMonth = new Date(2026, 1, 1);
+  state.calendarDay = "2026-02-03";
   state.tasks = [
     { deadline: "2026-02-03", is_periodic: 0 },
     { deadline: "2026-02-04", is_periodic: 1 },
@@ -52,8 +53,10 @@ test("the calendar marks one-off and periodic deadlines, and its days are not bu
   ];
   const html = calendarCard();
   assert.match(html, /2026年 2月/);
-  assert.match(html, /<div class="cal-day has-deadline">3<span class="sr-only">：任務截止<\/span><\/div>/);
-  assert.match(html, /<div class="cal-day has-periodic">4<span class="sr-only">：週期任務<\/span><\/div>/);
+  const day = (kind, key, pressed, text) =>
+    new RegExp(`<button type="button" class="cal-day ${kind}" data-day="${key}"\\s+aria-pressed="${pressed}">${text}</button>`);
+  assert.match(html, day("has-deadline", "2026-02-03", true, `3<span class="sr-only">：任務截止</span>`));
+  assert.match(html, day("has-periodic", "2026-02-04", false, `4<span class="sr-only">：週期任務</span>`));
   assert.match(html, /<div class="cal-day">5<\/div>/);
   assert.match(html, /<div class="cal-day">28<\/div>\s*<\/div>/);
 });

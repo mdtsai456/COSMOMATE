@@ -45,7 +45,10 @@ const app = {
   set innerHTML(html) {
     const drawnFor = /data-drawn-for="(\w+)"/.exec(html)?.[1];
     const boards = drawnFor ? Object.assign(element(), { dataset: { drawnFor } }) : null;
-    const fresh = { body: element(), menu: element(), bell: element(), panel: element(), boards };
+    const days = [...html.matchAll(/data-day="([\d-]+)"/g)].map(([, day]) =>
+      Object.assign(element(), { dataset: { day } })
+    );
+    const fresh = { days, body: element(), menu: element(), bell: element(), panel: element(), boards };
     Object.assign(there, fresh, { html, drawn: there.drawn + 1 });
   },
 };
@@ -79,9 +82,10 @@ globalThis.document = {
       "notif-panel": there.panel,
       "notif-btn": there.bell,
       "task-boards": there.boards,
+      "tasks-title": { scrollIntoView() {} },
     })[id] ?? null,
   querySelector: (asked) => (asked === ".dash-body" ? there.body : null),
-  querySelectorAll: () => [],
+  querySelectorAll: (asked) => (asked === "[data-day]" ? there.days : []),
 };
 
 const { renderApp } = await import("../frontend/js/dashboard.js");
@@ -475,6 +479,49 @@ test("deleting a task that someone else deleted meanwhile draws the page again",
   there.boards.bound.click({ target: { closest: () => button } });
 
   assert.equal(there.drawn, drawn + 1);
+});
+
+const task = (task_id, deadline, more) => ({
+  task_id,
+  deadline,
+  title: `任務 ${task_id}`,
+  is_done: 0,
+  assignment_id: task_id,
+  assigned_by: 1,
+  assigned_by_role: "Expert",
+  assigned_by_name: "專家 A",
+  created_at: "2026-02-01 00:00:00",
+  ...more,
+});
+
+test("open tasks are sorted by when they are due", () => {
+  lookAt("open");
+  const finished = { is_done: 1, completed_at: "2026-02-01 00:00:00" };
+  state.tasks = [task(1, "2999-01-01 18:00"), task(2, "2000-01-01 18:00"), task(3, null)];
+  state.tasks.push(task(4, "2999-01-01 18:00", finished));
+  renderApp();
+
+  const boards = [...there.boards.innerHTML.matchAll(/data-board="(\w+)"/g)].map(([, name]) => name);
+  assert.deepEqual([...new Set(boards)], ["overdue", "today", "undated", "later", "done"]);
+});
+
+test("a day pressed on the calendar shows its tasks; pressed again, all of them", () => {
+  lookAt("open");
+  state.calendarMonth = new Date(2026, 1, 1);
+  const finished = { is_done: 1, completed_at: "2026-02-03 00:00:00" };
+  state.tasks = [task(1, "2026-02-03 18:00"), task(2, "2026-02-04 18:00")];
+  state.tasks.push(task(3, "2026-02-03 09:00", finished));
+  renderApp();
+  const press = () => there.days.find((d) => d.dataset.day === "2026-02-03").bound.click();
+
+  press();
+  const rows = [...there.boards.innerHTML.matchAll(/data-task-id="(\d+)"/g)].map(([, id]) => id);
+  assert.deepEqual(rows, ["3", "1"]);
+  assert.match(there.html, /id="all-days-btn"/);
+
+  press();
+  assert.equal(state.calendarDay, null);
+  assert.doesNotMatch(there.html, /id="all-days-btn"/);
 });
 
 test("a case whose tasks came with the news is waited for no more", async () => {

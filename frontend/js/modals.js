@@ -62,8 +62,11 @@ window.addEventListener("session-end", () => {
   document.getElementById("modal-root").replaceChildren();
 });
 
-/** Asks before something is deleted for good, then runs `run`, which is given what closes it. */
-export function confirmDelete({ title, body, action, run }) {
+/**
+ * Asks before something is deleted for good, then runs `run`, which is given what closes it.
+ * `more` is a second thing to choose, with an `action` and a `run` of its own.
+ */
+export function confirmDelete({ title, body, action, run, more }) {
   const dialog = openDialog(
     `<h2 id="modal-title">${title}</h2>
     <p>${escapeHtml(body)}</p>
@@ -71,13 +74,17 @@ export function confirmDelete({ title, body, action, run }) {
     <div class="form-actions">
       ${CANCEL}
       <button type="button" class="btn btn--danger" data-confirm>${action}</button>
+      ${more ? `<button type="button" class="btn btn--danger" data-confirm-more>${more.action}</button>` : ""}
     </div>`,
     { kind: "modal--narrow" }
   );
   const close = () => shut(dialog);
-  dialog
-    .querySelector("[data-confirm]")
-    .addEventListener("click", (e) => submitOnce(e.target, () => run(close)));
+  const bind = (name, act) =>
+    dialog
+      .querySelector(`[${name}]`)
+      .addEventListener("click", (e) => submitOnce(e.target, () => act(close)));
+  bind("data-confirm", run);
+  if (more) bind("data-confirm-more", more.run);
 }
 
 export function openClearHistory(onSaved) {
@@ -100,11 +107,11 @@ export function openClearHistory(onSaved) {
   });
 }
 
-function userOptions(role, users) {
+function userOptions(roleName, users) {
   const options = users.map(
     (u) => `<option value="${u.user_id}">${escapeHtml(u.display_name)}（${escapeHtml(u.username)}）</option>`
   );
-  return `<option value="">請選擇 ${role}</option>${options.join("")}`;
+  return `<option value="">請選擇${roleName}</option>${options.join("")}`;
 }
 
 /** A new case is about none of the cases there are, so it stays whichever of them is selected. */
@@ -112,15 +119,15 @@ export async function openNewCase(onSaved) {
   const dialog = openDialog(
     `
     <h2 id="modal-title">新增 Case</h2>
-    <p>綁定一位 Student 與一位 Parent，由你擔任本案的 Expert。</p>
+    <p>選好學生與家長，由你擔任本案的專家。</p>
     <form class="form">
       <label>Case 名稱（選填）
         <input name="case_name" maxlength="100" placeholder="例如：Case-S004" />
       </label>
-      <label>Student
+      <label>學生
         <select name="student_id" required><option value="">載入中…</option></select>
       </label>
-      <label>Parent
+      <label>家長
         <select name="parent_id" required><option value="">載入中…</option></select>
       </label>
       ${ERROR}
@@ -163,8 +170,8 @@ export async function openNewCase(onSaved) {
       api("/users?role=Student"),
       api("/users?role=Parent"),
     ]);
-    student_id.innerHTML = userOptions("Student", students);
-    parent_id.innerHTML = userOptions("Parent", parents);
+    student_id.innerHTML = userOptions("學生", students);
+    parent_id.innerHTML = userOptions("家長", parents);
   } catch (err) {
     student_id.innerHTML = parent_id.innerHTML = `<option value="">載入失敗</option>`;
     // Cancelled meanwhile, the dialog has nobody left to tell.
@@ -176,10 +183,10 @@ export async function openNewCase(onSaved) {
  * One task with a deadline, or a plan that repeats it over several weeks.
  * `onSaved` is given the task to do first.
  */
-export function openAssign(label, onSaved) {
+export function openAssign(onSaved) {
   const caseId = state.selectedCaseId;
   const dialog = openDialog(`
-    <h2 id="modal-title">${label}：新增任務</h2>
+    <h2 id="modal-title">指派任務</h2>
     <form class="form">
       <label>標題
         <input name="title" required maxlength="200" placeholder="例如：專注力訓練" />
@@ -212,7 +219,7 @@ export function openAssign(label, onSaved) {
       ${ERROR}
       <div class="form-actions">
         ${CANCEL}
-        <button type="submit" class="btn">送出 ${label}</button>
+        <button type="submit" class="btn">指派</button>
       </div>
     </form>`);
 
