@@ -8,6 +8,9 @@ import { closeComments, state } from "./state.js";
 const ERROR = `<p class="error" role="alert" data-error></p>`;
 const CANCEL = `<button type="button" class="btn btn--quiet" data-cancel>取消</button>`;
 
+/** The case that was selected when the dialog was opened: the one it is about. */
+let openedIn = null;
+
 /**
  * Shows a dialog until it is cancelled or its work is done. It lies outside the page, so an
  * answer that draws the page again leaves it and what was typed in it alone.
@@ -15,6 +18,7 @@ const CANCEL = `<button type="button" class="btn btn--quiet" data-cancel>取消<
  */
 function openDialog(html, kind = "") {
   const slot = document.getElementById("modal-root");
+  openedIn = state.selectedCaseId;
   slot.innerHTML = `<dialog class="modal ${kind}" aria-labelledby="modal-title">${html}</dialog>`;
   const dialog = slot.firstElementChild;
   const closed = () => dialog.remove();
@@ -38,6 +42,15 @@ function openDialog(html, kind = "") {
 function shut(dialog) {
   dialog.close();
   dialog.remove();
+}
+
+/**
+ * Closes a dialog that is about another case than the selected one. A switch of case that was
+ * on its way when the dialog was opened can end, or fail, under it.
+ */
+export function closeDialogOfAnotherCase() {
+  const dialog = document.querySelector("#modal-root dialog");
+  if (dialog && openedIn !== state.selectedCaseId) shut(dialog);
 }
 
 /** Signing out leaves no dialog over the login form. */
@@ -64,12 +77,12 @@ export function confirmDelete({ title, body, action, run }) {
 }
 
 export function openClearHistory(onSaved) {
+  const caseId = state.selectedCaseId;
   confirmDelete({
     title: "清空這個 Case 的紀錄？",
     body: `專家與家長指派的 ${state.tasks.length} 筆任務和它們的留言都會刪除，無法復原。`,
     action: "全部刪除",
     run: async (close) => {
-      const caseId = state.selectedCaseId;
       await api(`/cases/${caseId}/tasks`, { method: "DELETE" });
       // As with an assignment, the user may have gone on to another case meanwhile.
       if (caseId !== state.selectedCaseId) return close();
@@ -147,6 +160,7 @@ export async function openNewCase(onSaved) {
  * `onSaved` is given the task to do first.
  */
 export function openAssign(label, onSaved) {
+  const caseId = state.selectedCaseId;
   const dialog = openDialog(`
     <h2 id="modal-title">${label}：新增任務</h2>
     <form class="form">
@@ -206,7 +220,7 @@ export function openAssign(label, onSaved) {
     e.preventDefault();
     submitOnce(form.querySelector("[type=submit]"), async () => {
       const due = recurring.checked ? start.value : deadline.value.replace("T", " ");
-      const assigned = await api(`/cases/${state.selectedCaseId}/assignments`, {
+      const assigned = await api(`/cases/${caseId}/assignments`, {
         method: "POST",
         body: {
           tasks: [

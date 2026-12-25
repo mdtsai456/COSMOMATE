@@ -4,7 +4,12 @@ import { calendarCard, moveMonth } from "./calendar.js";
 import { loadCases, loadTasks, readAllNotifications, refreshUnread } from "./data.js";
 import { formatTime } from "./dates.js";
 import { escapeHtml } from "./html.js";
-import { openAssign, openClearHistory, openNewCase } from "./modals.js";
+import {
+  closeDialogOfAnotherCase,
+  openAssign,
+  openClearHistory,
+  openNewCase,
+} from "./modals.js";
 import { bindMoodCard, moodCard } from "./mood-card.js";
 import { keepingInput, showPage } from "./page.js";
 import { enterOverlay, isHere, recordPlace } from "./place.js";
@@ -62,6 +67,7 @@ const icon = (paths) =>
 export function renderApp() {
   // A request can end after the login did. The login page is on screen then, and stays.
   if (!state.user) return;
+  closeDialogOfAnotherCase();
   recordPlace();
   // Open notifications stay open, with what they list, when an answer draws the page again.
   const listed = document.querySelector("#notif-panel:not([hidden]) .notif-list")?.innerHTML;
@@ -439,6 +445,9 @@ async function showCase(caseId, markRead) {
     await Promise.all([known ? loadTasks() : loadCases(caseId), refreshUnread()]);
   } catch (err) {
     state.selectedCaseId = before;
+    // A dialog opened for the case that did not arrive goes first, or the reason would be
+    // written into it.
+    closeDialogOfAnotherCase();
     setError(err.message);
   }
   if (state.user) renderApp();
