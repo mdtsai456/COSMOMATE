@@ -8,17 +8,21 @@ import { closeComments, state } from "./state.js";
 const ERROR = `<p class="error" role="alert" data-error></p>`;
 const CANCEL = `<button type="button" class="btn btn--quiet" data-cancel>取消</button>`;
 
-/** The case that was selected when the dialog was opened: the one it is about. */
+/**
+ * The case the open dialog is about: the one that was selected when it was opened.
+ * Null for a dialog that is about no case.
+ */
 let openedIn = null;
 
 /**
  * Shows a dialog until it is cancelled or its work is done. It lies outside the page, so an
  * answer that draws the page again leaves it and what was typed in it alone.
  * The browser keeps the keyboard inside it and closes it on Escape; Back closes it too.
+ * `ofCase` tells whether it is about the selected case.
  */
-function openDialog(html, kind = "") {
+function openDialog(html, { kind = "", ofCase = true } = {}) {
   const slot = document.getElementById("modal-root");
-  openedIn = state.selectedCaseId;
+  openedIn = ofCase ? state.selectedCaseId : null;
   slot.innerHTML = `<dialog class="modal ${kind}" aria-labelledby="modal-title">${html}</dialog>`;
   const dialog = slot.firstElementChild;
   const closed = () => dialog.remove();
@@ -50,7 +54,7 @@ function shut(dialog) {
  */
 export function closeDialogOfAnotherCase() {
   const dialog = document.querySelector("#modal-root dialog");
-  if (dialog && openedIn !== state.selectedCaseId) shut(dialog);
+  if (dialog && openedIn !== null && openedIn !== state.selectedCaseId) shut(dialog);
 }
 
 /** Signing out leaves no dialog over the login form. */
@@ -68,7 +72,7 @@ export function confirmDelete({ title, body, action, run }) {
       ${CANCEL}
       <button type="button" class="btn btn--danger" data-confirm>${action}</button>
     </div>`,
-    "modal--narrow"
+    { kind: "modal--narrow" }
   );
   const close = () => shut(dialog);
   dialog
@@ -102,8 +106,10 @@ function userOptions(role, users) {
   return `<option value="">請選擇 ${role}</option>${options.join("")}`;
 }
 
+/** A new case is about none of the cases there are, so it stays whichever of them is selected. */
 export async function openNewCase(onSaved) {
-  const dialog = openDialog(`
+  const dialog = openDialog(
+    `
     <h2 id="modal-title">新增 Case</h2>
     <p>綁定一位 Student 與一位 Parent，由你擔任本案的 Expert。</p>
     <form class="form">
@@ -121,7 +127,9 @@ export async function openNewCase(onSaved) {
         ${CANCEL}
         <button type="submit" class="btn">建立 Case</button>
       </div>
-    </form>`);
+    </form>`,
+    { ofCase: false }
+  );
 
   const form = dialog.querySelector("form");
   const { case_name, student_id, parent_id } = form.elements;

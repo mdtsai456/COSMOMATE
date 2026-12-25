@@ -105,9 +105,8 @@ function pageWithDialog() {
 }
 
 const { setError, submitOnce } = await import("../frontend/js/api.js");
-const { closeDialogOfAnotherCase, confirmDelete, openAssign, openClearHistory } = await import(
-  "../frontend/js/modals.js"
-);
+const { closeDialogOfAnotherCase, confirmDelete, openAssign, openClearHistory, openNewCase } =
+  await import("../frontend/js/modals.js");
 const { clearSession, state } = await import("../frontend/js/state.js");
 
 beforeEach(() => {
@@ -245,6 +244,23 @@ test("each dialog is about the case that was selected when it was opened", () =>
   closeDialogOfAnotherCase();
 
   assert.equal(there.dialog?.open, true);
+});
+
+test("a dialog for a new case stays whichever case comes to be selected", async () => {
+  const there = page();
+  globalThis.fetch = async () => new Response("[]");
+  state.selectedCaseId = 1;
+  await openNewCase(() => {});
+  const opened = there.dialog;
+  opened.form.elements.case_name.value = "Case-S004";
+
+  // A case that was on its way arrives under it, and the page is drawn again.
+  state.selectedCaseId = 2;
+  closeDialogOfAnotherCase();
+
+  assert.equal(there.dialog, opened);
+  assert.equal(opened.open, true);
+  assert.equal(opened.form.elements.case_name.value, "Case-S004");
 });
 
 test("clearing the records asks for the case the dialog was opened in", async () => {
