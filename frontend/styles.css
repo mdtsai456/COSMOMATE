@@ -280,14 +280,26 @@ a {
   min-height: 0;
 }
 
-/* A failed action is told at the top of the screen, wherever the page is scrolled. */
-.toast {
+/* What just happened is told along the bottom edge, wherever the page is scrolled, clear of
+   the controls at the top. Only the messages themselves take a press. */
+.messages {
   position: fixed;
-  top: 1rem;
-  left: 50%;
+  inset: auto 1rem calc(1.25rem + env(safe-area-inset-bottom));
   z-index: 50;
-  translate: -50% 0;
-  max-width: calc(100vw - 2rem);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  gap: 0.5rem;
+  pointer-events: none;
+}
+
+.messages > * {
+  max-width: min(30rem, 100%);
+  pointer-events: auto;
+}
+
+/* A failed action. */
+.toast {
   padding: 0.7rem 1.1rem;
   border-radius: var(--radius-control);
   background: var(--card);
@@ -301,15 +313,9 @@ a {
 
 /* What was just done, and a way to take it back. */
 .notice {
-  position: fixed;
-  inset: auto 1rem calc(1.25rem + env(safe-area-inset-bottom));
-  z-index: 40;
   display: flex;
   align-items: center;
   gap: 0.25rem;
-  width: fit-content;
-  max-width: 30rem;
-  margin-inline: auto;
   padding: 0.3rem 0.4rem 0.3rem 1.2rem;
   border-radius: 999px;
   background: var(--navy-deep);
@@ -1074,6 +1080,17 @@ body.login-active {
   padding: 0.75rem 1.75rem 3rem;
 }
 
+/* Another case is on its way. Browsers that know no `inert` at least take no pointer here. */
+.dash-body[inert] {
+  pointer-events: none;
+}
+
+/* It shows only once that has taken a while. */
+.dash-body.is-slow {
+  opacity: 0.55;
+  transition: opacity 200ms;
+}
+
 .notif-panel {
   position: fixed;
   inset: 4.6rem calc(1.75rem + var(--notch-right)) auto auto;
@@ -1615,6 +1632,12 @@ body.login-active {
   color: var(--ink);
 }
 
+/* Its comments are on their way. */
+.comment-btn[aria-busy="true"] {
+  cursor: progress;
+  opacity: 0.55;
+}
+
 /* A closed board: its first task on a pile of the rest. Press anywhere on it to open. */
 .task-pile {
   cursor: pointer;
@@ -2074,7 +2097,7 @@ body.login-active {
   }
 
   /* Clear of the navigation along the bottom edge. */
-  .notice {
+  .messages {
     bottom: calc(76px + 0.75rem + env(safe-area-inset-bottom));
   }
 

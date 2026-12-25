@@ -2,7 +2,7 @@
 
 import { setError } from "./js/api.js";
 import { canShow, isBusy, paintUnreadBadge, renderApp } from "./js/dashboard.js";
-import { loadSession, loadTasks, refreshUnread } from "./js/data.js";
+import { loadNews, loadSession } from "./js/data.js";
 import { renderIntro } from "./js/intro.js";
 import { renderLogin } from "./js/login.js";
 import { showPage } from "./js/page.js";
@@ -21,7 +21,7 @@ async function openDashboard() {
   if (canShow(last)) state.view = last.view;
   renderApp();
   clearInterval(pollTimer);
-  pollTimer = setInterval(poll, POLL_MS);
+  pollTimer = setInterval(catchUp, POLL_MS);
 }
 
 /** Continues a saved login. An expired one ends the session, which shows the login form. */
@@ -46,8 +46,8 @@ function renderOffline() {
 
 /** Rendering replaces the page, so it waits until nothing is being filled in. */
 function showNews(arrived) {
-  renderDue ||= arrived;
   if (!state.user) return;
+  renderDue ||= arrived;
   if (renderDue && !isBusy()) {
     renderDue = false;
     renderApp();
@@ -56,25 +56,30 @@ function showNews(arrived) {
   }
 }
 
-async function poll() {
-  if (!document.hidden) showNews(await refreshUnread());
+/** Asked every few seconds, and with `afterAbsence` when the tab is looked at again. */
+async function catchUp(afterAbsence = false) {
+  const { user } = state;
+  if (document.hidden || !user) return;
+  try {
+    const arrived = await loadNews(afterAbsence);
+    // The answer is for whoever asked. Someone else may be signed in by now.
+    if (state.user === user) showNews(arrived);
+  } catch {
+    // The next time tries again. The count may have arrived without the tasks.
+    paintUnreadBadge();
+  }
 }
 
 /** A tab that was in the background shows what happened meanwhile as soon as it is looked at. */
-document.addEventListener("visibilitychange", async () => {
-  if (document.hidden || !state.user) return;
-  try {
-    await Promise.all([loadTasks(), refreshUnread()]);
-    showNews(true);
-  } catch {
-    // The next poll tries again.
-  }
-});
+document.addEventListener("visibilitychange", () => catchUp(true));
 
 /** Signing out and an expired login both end here. */
 window.addEventListener("session-end", (e) => {
   clearInterval(pollTimer);
   clearSession();
+  renderDue = false;
+  // What a failed action said was about the page that is gone.
+  document.getElementById("toast").replaceChildren();
   renderLogin(openDashboard);
   setError(e.detail);
 });

@@ -1,5 +1,5 @@
 import { api, setError, submitOnce } from "./api.js";
-import { loadCases, loadTasks, refreshUnread } from "./data.js";
+import { changeTasks, recountUnread, selectCase } from "./data.js";
 import { todayKey } from "./dates.js";
 import { escapeHtml } from "./html.js";
 import { enterOverlay } from "./place.js";
@@ -9,17 +9,23 @@ const ERROR = `<p class="error" role="alert" data-error></p>`;
 const CANCEL = `<button type="button" class="btn btn--quiet" data-cancel>取消</button>`;
 
 /**
- * Shows a dialog until it is cancelled or the page is rendered again.
- * The browser keeps the keyboard inside it and closes it on Escape; Back closes it too.
+ * The case the open dialog is about: the one that was selected when it was opened.
+ * Null for a dialog that is about no case.
  */
-function openDialog(html, kind = "") {
+let openedIn = null;
+
+/**
+ * Shows a dialog until it is cancelled or its work is done. It lies outside the page, so an
+ * answer that draws the page again leaves it and what was typed in it alone.
+ * The browser keeps the keyboard inside it and closes it on Escape; Back closes it too.
+ * `ofCase` tells whether it is about the selected case.
+ */
+function openDialog(html, { kind = "", ofCase = true } = {}) {
   const slot = document.getElementById("modal-root");
+  openedIn = ofCase ? state.selectedCaseId : null;
   slot.innerHTML = `<dialog class="modal ${kind}" aria-labelledby="modal-title">${html}</dialog>`;
   const dialog = slot.firstElementChild;
-  const closed = () => {
-    dialog.remove();
-    setError("");
-  };
+  const closed = () => dialog.remove();
   // Browsers from before 2022 know no <dialog>. There it is only shown and taken away.
   dialog.showModal ??= () => dialog.setAttribute("open", "");
   dialog.close ??= closed;
@@ -33,7 +39,30 @@ function openDialog(html, kind = "") {
   return dialog;
 }
 
-/** Asks before something is deleted for good, then runs `run`. */
+/**
+ * Closes a dialog whose work is done, at once: what is said next is said on the page.
+ * The keyboard goes back to what opened it.
+ */
+function shut(dialog) {
+  dialog.close();
+  dialog.remove();
+}
+
+/**
+ * Closes a dialog that is about another case than the selected one. A switch of case that was
+ * on its way when the dialog was opened can end, or fail, under it.
+ */
+export function closeDialogOfAnotherCase() {
+  const dialog = document.querySelector("#modal-root dialog");
+  if (dialog && openedIn !== null && openedIn !== state.selectedCaseId) shut(dialog);
+}
+
+/** Signing out leaves no dialog over the login form. */
+window.addEventListener("session-end", () => {
+  document.getElementById("modal-root").replaceChildren();
+});
+
+/** Asks before something is deleted for good, then runs `run`, which is given what closes it. */
 export function confirmDelete({ title, body, action, run }) {
   const dialog = openDialog(
     `<h2 id="modal-title">${title}</h2>
@@ -43,22 +72,28 @@ export function confirmDelete({ title, body, action, run }) {
       ${CANCEL}
       <button type="button" class="btn btn--danger" data-confirm>${action}</button>
     </div>`,
-    "modal--narrow"
+    { kind: "modal--narrow" }
   );
+  const close = () => shut(dialog);
   dialog
     .querySelector("[data-confirm]")
-    .addEventListener("click", (e) => submitOnce(e.target, run));
+    .addEventListener("click", (e) => submitOnce(e.target, () => run(close)));
 }
 
 export function openClearHistory(onSaved) {
+  const caseId = state.selectedCaseId;
   confirmDelete({
     title: "清空這個 Case 的紀錄？",
     body: `專家與家長指派的 ${state.tasks.length} 筆任務和它們的留言都會刪除，無法復原。`,
     action: "全部刪除",
-    run: async () => {
-      await api(`/cases/${state.selectedCaseId}/tasks`, { method: "DELETE" });
+    run: async (close) => {
+      await api(`/cases/${caseId}/tasks`, { method: "DELETE" });
+      // As with an assignment, the user may have gone on to another case meanwhile.
+      if (caseId !== state.selectedCaseId) return close();
       closeComments();
-      await Promise.all([loadTasks(), refreshUnread()]);
+      changeTasks(() => []);
+      await recountUnread();
+      close();
       onSaved();
     },
   });
@@ -71,8 +106,10 @@ function userOptions(role, users) {
   return `<option value="">請選擇 ${role}</option>${options.join("")}`;
 }
 
+/** A new case is about none of the cases there are, so it stays whichever of them is selected. */
 export async function openNewCase(onSaved) {
-  const dialog = openDialog(`
+  const dialog = openDialog(
+    `
     <h2 id="modal-title">新增 Case</h2>
     <p>綁定一位 Student 與一位 Parent，由你擔任本案的 Expert。</p>
     <form class="form">
@@ -90,7 +127,9 @@ export async function openNewCase(onSaved) {
         ${CANCEL}
         <button type="submit" class="btn">建立 Case</button>
       </div>
-    </form>`);
+    </form>`,
+    { ofCase: false }
+  );
 
   const form = dialog.querySelector("form");
   const { case_name, student_id, parent_id } = form.elements;
@@ -105,8 +144,16 @@ export async function openNewCase(onSaved) {
           case_name: case_name.value.trim() || null,
         },
       });
-      await loadCases(created.case_id);
-      onSaved();
+      // The case is there now, and the answer is the case as the list of cases holds it: it
+      // goes first among them, as the newest. Whether or not its tasks come, the dialog has
+      // done its work, and what fails from here on is told on the page.
+      state.cases = [created, ...state.cases];
+      try {
+        await selectCase(created.case_id);
+      } finally {
+        shut(dialog);
+        onSaved();
+      }
     });
   });
 
@@ -119,12 +166,17 @@ export async function openNewCase(onSaved) {
     parent_id.innerHTML = userOptions("Parent", parents);
   } catch (err) {
     student_id.innerHTML = parent_id.innerHTML = `<option value="">載入失敗</option>`;
-    setError(err.message);
+    // Cancelled meanwhile, the dialog has nobody left to tell.
+    if (form.closest("dialog[open]")) setError(err.message, form);
   }
 }
 
-/** One task with a deadline, or a plan that repeats it over several weeks. */
+/**
+ * One task with a deadline, or a plan that repeats it over several weeks.
+ * `onSaved` is given the task to do first.
+ */
 export function openAssign(label, onSaved) {
+  const caseId = state.selectedCaseId;
   const dialog = openDialog(`
     <h2 id="modal-title">${label}：新增任務</h2>
     <form class="form">
@@ -184,7 +236,7 @@ export function openAssign(label, onSaved) {
     e.preventDefault();
     submitOnce(form.querySelector("[type=submit]"), async () => {
       const due = recurring.checked ? start.value : deadline.value.replace("T", " ");
-      await api(`/cases/${state.selectedCaseId}/assignments`, {
+      const assigned = await api(`/cases/${caseId}/assignments`, {
         method: "POST",
         body: {
           tasks: [
@@ -199,8 +251,14 @@ export function openAssign(label, onSaved) {
             : null,
         },
       });
-      await Promise.all([loadTasks(), refreshUnread()]);
-      onSaved();
+      shut(dialog);
+      // The answer may arrive after the user went on to another case, whose tasks these are not.
+      if (assigned.case_id !== state.selectedCaseId) return;
+      // Like every list of tasks, the new ones come newest first. A list that arrived while
+      // the answer was on its way may hold them already.
+      const added = new Set(assigned.tasks.map((t) => t.task_id));
+      changeTasks((tasks) => [...assigned.tasks, ...tasks.filter((t) => !added.has(t.task_id))]);
+      onSaved(assigned.tasks.at(-1));
     });
   });
 }

@@ -24,7 +24,10 @@ export async function api(path, { method = "GET", body } = {}) {
   }
   if (resp.status === 204) return null;
   const data = await resp.json().catch(() => null);
-  if (!resp.ok) throw new Error(errorMessage(data?.detail, resp.status));
+  if (!resp.ok) {
+    const refusal = new Error(errorMessage(data?.detail, resp.status));
+    throw Object.assign(refusal, { status: resp.status });
+  }
   return data;
 }
 
@@ -34,23 +37,39 @@ function errorMessage(detail, status) {
   return Array.isArray(detail) ? "請檢查輸入的內容" : `請求失敗（${status}）`;
 }
 
-/** Shows a message where the user is looking: in the open dialog, or else on the page. */
-export function setError(message) {
-  state.error = message;
+const TOAST_MS = 6000;
+let toastTimer;
+
+/**
+ * Shows a message where the user is looking. What was asked from `within` an open dialog is
+ * answered in that dialog, and a login in its form: there the message stays until the next try.
+ * Everything else floats over the page, and leaves by itself.
+ */
+export function setError(message, within) {
+  const toast = document.getElementById("toast");
   const slot =
-    document.querySelector("dialog[open] [data-error]") ?? document.querySelector("[data-error]");
-  if (slot) slot.textContent = message;
+    within?.closest("dialog[open]")?.querySelector("[data-error]") ??
+    document.querySelector("#app [data-error]") ??
+    toast;
+  slot.textContent = message;
+  if (slot !== toast) return;
+  clearTimeout(toastTimer);
+  if (message) toastTimer = setTimeout(() => toast.replaceChildren(), TOAST_MS);
 }
 
-/** Run a button's request, ignoring further clicks until it settles. */
+/**
+ * Run a button's request, ignoring further clicks until it settles. What fails after the user
+ * signed out is told to nobody: the login form is on screen then.
+ */
 export async function submitOnce(button, request) {
   if (button.disabled) return;
+  const { user } = state;
   button.disabled = true;
-  setError("");
+  setError("", button);
   try {
     await request();
   } catch (err) {
-    setError(err.message);
+    if (state.user === user) setError(err.message, button);
   } finally {
     button.disabled = false;
   }

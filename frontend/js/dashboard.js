@@ -1,12 +1,17 @@
 import { achievementsSection, levelImage } from "./achievements.js";
 import { api, endSession, setError, submitOnce } from "./api.js";
 import { calendarCard, moveMonth } from "./calendar.js";
-import { loadCases, loadTasks, refreshUnread } from "./data.js";
+import { loadCaseList, readAllNotifications, refreshUnread, selectCase } from "./data.js";
 import { formatTime } from "./dates.js";
 import { escapeHtml } from "./html.js";
-import { openAssign, openClearHistory, openNewCase } from "./modals.js";
+import {
+  closeDialogOfAnotherCase,
+  openAssign,
+  openClearHistory,
+  openNewCase,
+} from "./modals.js";
 import { bindMoodCard, moodCard } from "./mood-card.js";
-import { showPage } from "./page.js";
+import { keepingInput, showPage } from "./page.js";
 import { enterOverlay, isHere, recordPlace } from "./place.js";
 import { completion, studentLevel, TASKS_PER_LEVEL, tasksToNextLevel } from "./progress.js";
 import { caseTitle, resetTaskList, selectedCase, state } from "./state.js";
@@ -59,42 +64,93 @@ const NO_CASE = {
 const icon = (paths) =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
 
+/**
+ * The asking for a case that the page waits for: the one made last, until it ends. Meanwhile
+ * the page still shows the case before, and takes no press: its buttons would act on the case
+ * that is selected already. One made before it keeps nobody waiting, however long it takes.
+ */
+let awaited = null;
+
+/**
+ * Whether the page still lacks the case it waits for. That case's tasks may come another way
+ * than by its asking, with the news, and the page that shows them has nothing left to wait for.
+ */
+function lacksAwaited() {
+  const caseId = awaited?.caseId;
+  return Boolean(awaited) && (state.selectedCaseId !== caseId || state.tasksCaseId !== caseId);
+}
+
+/** How long a case may take before the page shows that it waits for one. */
+const SLOW_MS = 150;
+let slow = false;
+let slowTimer;
+
+/** The case stops being awaited: it came, it failed to come, or the user left. */
+function waitNoMore() {
+  awaited = null;
+  clearTimeout(slowTimer);
+  slow = false;
+}
+
+/** Whoever signs in next asked for nothing yet. */
+window.addEventListener("session-end", waitNoMore);
+
+/** Marks the page that is on screen as waiting for a case, or as waiting no more. */
+function markWaiting() {
+  const body = document.querySelector(".dash-body");
+  const waits = lacksAwaited();
+  body?.toggleAttribute("inert", waits);
+  body?.classList.toggle("is-slow", waits && slow);
+}
+
 export function renderApp() {
-  recordPlace();
+  // A request can end after the login did. The login page is on screen then, and stays.
+  if (!state.user) return;
+  closeDialogOfAnotherCase();
+  recordPlace(overlaid());
+  // Open notifications stay open, with what they list, when an answer draws the page again.
+  const listed = document.querySelector("#notif-panel:not([hidden]) .notif-list")?.innerHTML;
   const stats = completion(state.tasks);
   const hasCase = Boolean(selectedCase());
-  showPage("app", `
-    <div class="dash${hasCase ? "" : " dash--solo"}${state.appEntered ? "" : " fade-in"}"
-      data-role="${state.user.role}">
-      ${hasCase ? sidebar(stats) : ""}
-      <div class="dash-main">
-        ${topBar()}
-        <main class="dash-body">${hasCase ? currentView(stats) : noCase()}</main>
+  keepingInput(() => {
+    showPage("app", `
+      <div class="dash${hasCase ? "" : " dash--solo"}${state.appEntered ? "" : " fade-in"}"
+        data-role="${state.user.role}">
+        ${hasCase ? sidebar(stats) : ""}
+        <div class="dash-main">
+          ${topBar()}
+          <main class="dash-body">${hasCase ? currentView(stats) : noCase()}</main>
+        </div>
       </div>
-    </div>
-    <p class="toast" role="alert" data-error>${escapeHtml(state.error)}</p>
-    <div class="notif-panel" id="notif-panel" tabindex="-1" hidden>
-      <div class="notif-head">
-        <h2>通知</h2>
-        <button type="button" class="btn btn--quiet btn--small" id="mark-all-read" hidden>全部已讀</button>
+      <div class="notif-panel" id="notif-panel" tabindex="-1"${listed ? "" : " hidden"}>
+        <div class="notif-head">
+          <h2>通知</h2>
+          <button type="button" class="btn btn--quiet btn--small" id="mark-all-read" hidden>全部已讀</button>
+        </div>
+        <ul class="notif-list">${listed ?? `<li class="empty">載入中…</li>`}</ul>
       </div>
-      <ul class="notif-list"><li class="empty">載入中…</li></ul>
-    </div>
-    <div id="modal-root"></div>
-  `);
+    `);
+    markWaiting();
+    renderTaskBoards();
+  });
   state.appEntered = true;
   bindShell();
-  if (document.getElementById("task-boards")) {
-    renderTaskBoards();
-    bindTaskBoards(renderApp);
+  if (listed) {
+    document.getElementById("notif-btn").setAttribute("aria-expanded", true);
+    fillNotifications();
   }
+  if (document.getElementById("task-boards")) bindTaskBoards(renderApp);
   bindMoodCard();
 }
 
-/** Whether the user is in the middle of something that rendering the page again would discard. */
+/**
+ * Whether the user is in the middle of something that rendering the page again would discard.
+ * A page that waits for another case takes no press, so nothing on it is being filled in.
+ */
 export function isBusy() {
+  const filling = ".dash-body:not([inert]) form, textarea:focus";
   return Boolean(
-    document.querySelector("form, dialog[open], textarea:focus, #notif-panel:not([hidden])")
+    document.querySelector(`${filling}, dialog[open], #notif-panel:not([hidden])`)
   );
 }
 
@@ -212,14 +268,21 @@ function notificationItem(n) {
     </li>`;
 }
 
-async function fillNotifications(panel) {
+/** Lists the notifications in the panel that is on the page when they arrive, if one is. */
+async function fillNotifications() {
+  const { user } = state;
   try {
     const items = await api("/notifications");
-    panel.querySelector(".notif-list").innerHTML =
-      items.map(notificationItem).join("") || `<li class="empty">目前沒有通知</li>`;
+    const panel = document.getElementById("notif-panel");
+    if (!panel) return;
+    keepingInput(() => {
+      panel.querySelector(".notif-list").innerHTML =
+        items.map(notificationItem).join("") || `<li class="empty">目前沒有通知</li>`;
+    });
     panel.querySelector("#mark-all-read").hidden = items.every((n) => n.is_read);
   } catch (err) {
-    setError(err.message);
+    // Signed out meanwhile, there is nobody to tell.
+    if (state.user === user) setError(err.message);
   }
 }
 
@@ -271,12 +334,12 @@ function taskSection(stats) {
     <section class="task-section">
       <header class="section-head">
         <div>
-          <h2>${VIEWS[state.view].label}</h2>
+          <h2 id="tasks-title" tabindex="-1">${VIEWS[state.view].label}</h2>
           <p>${taskSummary(stats)}</p>
         </div>
         ${taskSectionButton()}
       </header>
-      <div id="task-boards"></div>
+      <div id="task-boards" data-drawn-for="${state.view}"></div>
     </section>`;
 }
 
@@ -284,7 +347,7 @@ function taskSectionButton() {
   const { role } = state.user;
   if (state.view === "history") {
     return role === "Expert" && state.tasks.length
-      ? `<button type="button" class="btn btn--danger" id="clear-history-btn">清空紀錄</button>`
+      ? `<button type="button" class="btn btn--quiet is-danger" id="clear-history-btn">清空紀錄</button>`
       : "";
   }
   const label = ASSIGN_LABELS[role];
@@ -303,8 +366,19 @@ function bindShell() {
   document.querySelectorAll("[data-new-case]").forEach((button) => {
     button.addEventListener("click", () => openNewCase(renderApp));
   });
-  on("assign-btn", "click", () => openAssign(ASSIGN_LABELS[state.user.role], renderApp));
-  on("clear-history-btn", "click", () => openClearHistory(renderApp));
+  on("assign-btn", "click", () =>
+    openAssign(ASSIGN_LABELS[state.user.role], (task) => {
+      renderApp();
+      revealTask(task.task_id);
+    })
+  );
+  on("clear-history-btn", "click", () =>
+    openClearHistory(() => {
+      renderApp();
+      // The button went with the tasks, so the keyboard goes to the heading it stood beside.
+      document.getElementById("tasks-title")?.focus();
+    })
+  );
   on("cal-prev", "click", rerender(() => moveMonth(-1)));
   on("cal-next", "click", rerender(() => moveMonth(1)));
   on("status-range", "change", (e) => {
@@ -315,7 +389,7 @@ function bindShell() {
   const panel = document.getElementById("notif-panel");
   on("notif-btn", "click", () => {
     showNotifications(panel.hidden);
-    if (!panel.hidden) fillNotifications(panel);
+    if (!panel.hidden) fillNotifications();
   });
   panel.addEventListener("click", (e) => {
     const item = e.target.closest("[data-notif-id]");
@@ -323,8 +397,8 @@ function bindShell() {
   });
   on("mark-all-read", "click", (e) => {
     submitOnce(e.target, async () => {
-      await api("/notifications/read", { method: "POST", body: {} });
-      await Promise.all([refreshUnread(), fillNotifications(panel)]);
+      await readAllNotifications();
+      await Promise.all([refreshUnread(), fillNotifications()]);
       paintUnreadBadge();
     });
   });
@@ -332,7 +406,7 @@ function bindShell() {
   document.querySelectorAll("[data-view]").forEach((button) => {
     button.addEventListener("click", () => {
       state.view = button.dataset.view;
-      state.error = "";
+      setError("");
       resetTaskList();
       renderApp();
       scrollTo(0, 0);
@@ -356,19 +430,23 @@ function showNotifications(open) {
   }
 }
 
-/** Pressing anywhere outside the panel closes it, and so does Escape. */
-document.addEventListener("pointerdown", (e) => {
-  if (!e.target.closest("#notif-panel, #notif-btn")) showNotifications(false);
-});
+/** Pressing anywhere outside the panel closes it, with the keyboard too, and so does Escape. */
+for (const press of ["pointerdown", "click"]) {
+  document.addEventListener(press, (e) => {
+    if (!e.target.closest("#notif-panel, #notif-btn")) showNotifications(false);
+  });
+}
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") showNotifications(false);
 });
 
-/** Closes what is open over the page, a dialog or the notifications. Tells whether anything was. */
+/** Whether something is open over the page: a dialog or the notifications. */
+const overlaid = () => Boolean(document.querySelector("dialog[open], #notif-panel:not([hidden])"));
+
+/** Closes what is open over the page. Tells whether anything was. */
 function closeOverlays() {
-  const dialog = document.querySelector("dialog[open]");
-  const wasOpen = Boolean(dialog) || document.getElementById("notif-panel")?.hidden === false;
-  dialog?.close();
+  const wasOpen = overlaid();
+  document.querySelector("dialog[open]")?.close();
   showNotifications(false);
   return wasOpen;
 }
@@ -392,39 +470,63 @@ window.addEventListener("popstate", ({ state: place }) => {
     history.back();
     return;
   }
-  state.view = place.view;
-  state.error = "";
+  setError("");
   if (place.caseId === state.selectedCaseId) {
+    state.view = place.view;
     resetTaskList();
     renderApp();
   } else {
-    showCase(place.caseId);
+    showCase(place.caseId, { view: place.view });
   }
 });
 
-/** Shows another case. A failure leaves the page as it was, with the reason on it. */
-async function showCase(caseId, markRead) {
-  const before = state.selectedCaseId;
-  // A case created since the page was loaded is not among the cases yet.
-  const known = state.cases.some((c) => c.case_id === caseId);
+/**
+ * Shows another case, in `view` if one is given, after `markRead` if there is something to mark.
+ * Until the case has come the page stays as it is, case and view, and a failure leaves it so,
+ * with the reason on it. An asking that is awaited no more ends without a word, whatever became
+ * of it: the user asked for another case since, or left.
+ */
+async function showCase(caseId, { view = state.view, markRead } = {}) {
+  const viewNow = state.view;
   setError("");
+  // A page that waits already has been waiting since the case before this one was asked for.
+  if (!lacksAwaited()) {
+    waitNoMore();
+    slowTimer = setTimeout(() => {
+      slow = true;
+      markWaiting();
+    }, SLOW_MS);
+  }
+  const asking = { caseId };
+  awaited = asking;
+  // A case that is on the page already is asked for again. Only another one can come by itself.
+  const lacked = lacksAwaited();
+  markWaiting();
   try {
     await markRead?.();
-    state.selectedCaseId = caseId;
+    // A case created since the page was loaded is not among the cases yet.
+    const known = state.cases.some((c) => c.case_id === caseId);
+    if (awaited === asking && !known) await loadCaseList();
+    if (awaited !== asking) return;
     resetTaskList();
-    await Promise.all([known ? loadTasks() : loadCases(caseId), refreshUnread()]);
+    await Promise.all([selectCase(caseId), refreshUnread()]);
+    if (awaited !== asking) return;
+    // The case came, and its view with it, unless the user chose another view meanwhile.
+    if (state.view === viewNow) state.view = view;
   } catch (err) {
-    state.selectedCaseId = before;
-    state.error = err.message;
+    if (awaited !== asking) return;
+    // Its tasks may have come all the same, with the news. Then the case is here.
+    if (!lacked || lacksAwaited()) setError(err.message);
+  } finally {
+    if (awaited === asking) waitNoMore();
   }
-  if (state.user) renderApp();
+  renderApp();
 }
 
 /** Opening a notification marks it read and shows the task it is about. */
 async function openNotification({ notifId, caseId, task }) {
-  state.view = "open";
-  await showCase(Number(caseId), () =>
-    api("/notifications/read", { method: "POST", body: { ids: [Number(notifId)] } })
-  );
+  showNotifications(false);
+  const read = { method: "POST", body: { ids: [Number(notifId)] } };
+  await showCase(Number(caseId), { view: "open", markRead: () => api("/notifications/read", read) });
   revealTask(Number(task));
 }

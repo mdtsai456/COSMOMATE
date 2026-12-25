@@ -54,30 +54,37 @@ API 文件：http://127.0.0.1:8000/docs
 ## 前端
 
 `frontend/` 為純 HTML／CSS／JS（原生 ES modules，不需建置），由 FastAPI 同源提供：
-- `index.html`：以 `modulepreload` 列出 `js/` 內每個模組，瀏覽器會一次平行下載；新增或移除模組時要同步這份清單（前端測試會檢查）
+- `index.html`：以 `modulepreload` 列出 `js/` 內每個模組，瀏覽器會一次平行下載；新增或移除模組時要同步這份清單（前端測試會檢查）。同時預先載入介面用字的那一份字型
 - `app.js`：進入點，決定顯示開場、登入或儀表板
-- `js/state.js`、`js/api.js`、`js/data.js`：畫面狀態、API 呼叫、資料載入
+- `js/state.js`、`js/api.js`、`js/data.js`：畫面狀態、API 呼叫、資料載入。完成、編輯、指派之後，畫面直接採用伺服器回傳的任務，不重新下載整份清單
+- `js/page.js`：換掉整頁內容，並在重畫之後把鍵盤焦點和表單裡還沒送出的文字還給使用者
 - `js/place.js`：把目前的檢視與 Case 記在瀏覽器歷史中，讓返回鍵回到上一個畫面，並記住上次看的 Case
 - `js/undo.js`：學生按下「完成」後，在畫面下方顯示幾秒可「復原」的提示
 - `js/dashboard.js`：儀表板外框，組合 `task-board`、`comments`、`calendar`、`mood-card`、`status`、`achievements`、`modals`
 - `js/report.js`、`js/dates.js`、`js/progress.js`：不碰畫面的計算
 - `styles.css`：全部樣式，顏色與間距等共用數值定義在檔案開頭的 `:root`
 - `img/`：所有圖片（WebP，已裁成畫面上實際使用的大小）
-- `fonts/`：依 `unicode-range` 切成一百多份的字型，瀏覽器只下載畫面用到的字
+- `fonts/`：依 `unicode-range` 切成一百多份的字型，瀏覽器只下載畫面用到的字。介面本身的用字（前端文案、後端訊息、示範資料）集中在一份約 80 KB 的檔案，所以示範帳號的整個儀表板只需要這一份；其餘各份只在使用者輸入了其他字時才下載
 
 登入後為儀表板：左側切換檢視（任務清單／歷史紀錄；Expert 另有狀態追蹤，Student 另有達成成就）、完成度與月曆、任務列表、通知鈴鐺紅點；點通知會切到該 Case 並捲到那一筆任務。寬度不足時左側導覽會縮成圖示列，手機上則移到畫面底部。Expert 可用 Case 選單旁的「＋」新增 Case（綁定 Student + Parent）；Expert／Parent 可 Assign／Contract 任務。
 
 頁面不載入任何外部網站的資源，回應帶有對應的 Content-Security-Policy。字型檔以內容雜湊命名並長期快取，其餘檔案每次都向伺服器確認是否更新；文字類回應以 gzip 壓縮。
 
-### 更換字型
+### 字型
 
-`tools/SweiGothicCJKtc-Regular.woff2` 是完整的原始字型。更換後重新切分（會連線到 Google Fonts 取得 Noto Sans TC 的 `unicode-range` 分組）：
+改了介面文案（前端的字、後端的錯誤訊息、示範資料）之後，重新產生介面用字的那一份。前端測試會在文案出現這一份沒有的字時失敗，並提示執行這個指令：
 
 ```powershell
 uv run tools/slice_font.py
 ```
 
-它會重寫 `frontend/fonts/` 內的字型檔與 `swei-gothic.css`。
+它會換掉 `frontend/fonts/` 內介面用字的那一個檔案，並更新 `swei-gothic.css` 的最後一條規則與 `index.html` 的預載連結。同樣的文案永遠產生同樣的檔案。
+
+`tools/SweiGothicCJKtc-Regular.woff2` 是完整的原始字型。更換字型後要重新切分全部（會連線到 Google Fonts 取得 Noto Sans TC 的 `unicode-range` 分組）：
+
+```powershell
+uv run tools/slice_font.py --all
+```
 
 ## Seed 帳號
 

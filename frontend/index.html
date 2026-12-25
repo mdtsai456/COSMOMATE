@@ -9,6 +9,8 @@
     <link rel="icon" type="image/png" href="/img/itri-mark.png" />
     <link rel="stylesheet" href="/styles.css" />
     <link rel="stylesheet" href="/fonts/swei-gothic.css" />
+    <!-- The slice of the font that holds the interface's own wording; tools/slice_font.py names it. -->
+    <link rel="preload" href="/fonts/swei-gothic-2fdfb3cc9633.woff2" as="font" type="font/woff2" crossorigin />
     <script type="module" src="/app.js"></script>
     <!-- Every module, so they download together rather than as each one is discovered. -->
     <link rel="modulepreload" href="/js/achievements.js" />
@@ -35,7 +37,12 @@
     <link rel="modulepreload" href="/js/undo.js" />
   </head>
   <body>
-    <div id="notice" class="notice" role="status"></div>
+    <!-- These stay while the page under them is drawn again. -->
+    <div class="messages">
+      <p id="toast" class="toast" role="alert"></p>
+      <div id="notice" class="notice" role="status"></div>
+    </div>
     <div id="app"></div>
+    <div id="modal-root"></div>
   </body>
 </html>

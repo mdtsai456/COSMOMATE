@@ -1,4 +1,5 @@
 import { api, setError, submitOnce } from "./api.js";
+import { changeMoods } from "./data.js";
 import { daysEnding, shortDay, todayKey, WEEKDAYS } from "./dates.js";
 import { escapeHtml } from "./html.js";
 import { MOODS, moodImage, moodLabel } from "./moods.js";
@@ -104,12 +105,18 @@ export function bindMoodCard() {
       return;
     }
     submitOnce(save, async () => {
-      const saved = await api(`/cases/${state.selectedCaseId}/moods`, {
+      const caseId = state.selectedCaseId;
+      const saved = await api(`/cases/${caseId}/moods`, {
         method: "PUT",
         body: { mood: state.moodPick, note: state.moodNote, entry_date: todayKey() },
       });
-      state.moods = [saved, ...state.moods.filter((m) => m.entry_date !== saved.entry_date)];
-      document.querySelector(".mood-week").outerHTML = moodWeek();
+      // The answer may arrive after the user went on to another case, or to a view without
+      // the card.
+      if (caseId !== state.selectedCaseId) return;
+      changeMoods((moods) => [saved, ...moods.filter((m) => m.entry_date !== saved.entry_date)]);
+      const week = document.querySelector(".mood-week");
+      if (!week) return;
+      week.outerHTML = moodWeek();
       document.getElementById("mood-saved").textContent = "已儲存";
     });
   });

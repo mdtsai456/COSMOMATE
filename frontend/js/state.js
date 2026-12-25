@@ -7,11 +7,14 @@ const signedOut = () => ({
   selectedCaseId: null,
   tasks: [],
   moods: [],
+  /** The case the tasks and the moods are of. The selected one's may still be on their way. */
+  tasksCaseId: null,
   moodPick: null,
   moodNote: "",
   moodDraftKey: null,
   view: "open",
-  error: "",
+  /** The task whose thread was asked for last. It is open once its comments have arrived. */
+  commentWantedId: null,
   commentTaskId: null,
   comments: [],
   replyingToId: null,
@@ -43,6 +46,7 @@ export function selectedCase() {
 export const caseTitle = (c) => c.case_name || `Case #${c.case_id}`;
 
 export function closeComments() {
+  state.commentWantedId = null;
   state.commentTaskId = null;
   state.comments = [];
   state.replyingToId = null;

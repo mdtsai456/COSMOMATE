@@ -146,8 +146,8 @@ CREATE TABLE IF NOT EXISTS task_assignments (
 -- WHERE task_id = ?
 --   AND completed_at IS NULL;
 --
--- 後端不要提供把 completed_at 改回 NULL 的 API，
--- 因此 App 流程只有「未完成 -> 已完成」。
+-- 學生按錯時可以復原：completed_at 改回 NULL，
+-- 並刪除這次完成所發出的通知。
 -- =========================================================
 CREATE TABLE IF NOT EXISTS tasks (
     task_id        INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -220,6 +220,10 @@ ON notifications(user_id);
 
 CREATE INDEX IF NOT EXISTS idx_notifications_user_unread
 ON notifications(user_id, is_read);
+
+-- 刪除 Task 時會連帶刪除它的通知；沒有這個索引，每刪一筆就要掃過整張表。
+CREATE INDEX IF NOT EXISTS idx_notifications_task
+ON notifications(task_id);
 
 -- =========================================================
 -- 5c. Mood journals（學生每日心情札記）
@@ -296,6 +300,10 @@ CREATE TABLE IF NOT EXISTS task_comment_reads (
         REFERENCES tasks(task_id)
         ON DELETE CASCADE
 );
+
+-- 同上：刪除 Task 時連帶刪除的已讀紀錄。
+CREATE INDEX IF NOT EXISTS idx_task_comment_reads_task
+ON task_comment_reads(task_id);
 
 CREATE INDEX IF NOT EXISTS idx_student_parent_student
 ON student_parent_links(student_id);
