@@ -21,7 +21,7 @@ async function openDashboard() {
   if (canShow(last)) state.view = last.view;
   renderApp();
   clearInterval(pollTimer);
-  pollTimer = setInterval(poll, POLL_MS);
+  pollTimer = setInterval(catchUp, POLL_MS);
 }
 
 /** Continues a saved login. An expired one ends the session, which shows the login form. */
@@ -56,20 +56,23 @@ function showNews(arrived) {
   }
 }
 
-async function poll() {
-  if (!document.hidden) showNews(await refreshUnread());
+/**
+ * Asked every few seconds. When the notifications changed, so did the tasks, and they are loaded
+ * again. `afterAbsence` loads them whatever the notifications say.
+ */
+async function catchUp(afterAbsence = false) {
+  if (document.hidden || !state.user) return;
+  try {
+    const changed = (await refreshUnread()) || afterAbsence;
+    if (changed) await loadTasks();
+    showNews(changed);
+  } catch {
+    // The next time tries again.
+  }
 }
 
 /** A tab that was in the background shows what happened meanwhile as soon as it is looked at. */
-document.addEventListener("visibilitychange", async () => {
-  if (document.hidden || !state.user) return;
-  try {
-    await Promise.all([loadTasks(), refreshUnread()]);
-    showNews(true);
-  } catch {
-    // The next poll tries again.
-  }
-});
+document.addEventListener("visibilitychange", () => catchUp(true));
 
 /** Signing out and an expired login both end here. */
 window.addEventListener("session-end", (e) => {

@@ -11,7 +11,6 @@ const signedOut = () => ({
   moodNote: "",
   moodDraftKey: null,
   view: "open",
-  error: "",
   commentTaskId: null,
   comments: [],
   replyingToId: null,

@@ -1,5 +1,5 @@
 import { api, setError, submitOnce } from "./api.js";
-import { loadCases, loadTasks, refreshUnread } from "./data.js";
+import { loadCases, refreshUnread } from "./data.js";
 import { todayKey } from "./dates.js";
 import { escapeHtml } from "./html.js";
 import { enterOverlay } from "./place.js";
@@ -16,10 +16,7 @@ function openDialog(html, kind = "") {
   const slot = document.getElementById("modal-root");
   slot.innerHTML = `<dialog class="modal ${kind}" aria-labelledby="modal-title">${html}</dialog>`;
   const dialog = slot.firstElementChild;
-  const closed = () => {
-    dialog.remove();
-    setError("");
-  };
+  const closed = () => dialog.remove();
   // Browsers from before 2022 know no <dialog>. There it is only shown and taken away.
   dialog.showModal ??= () => dialog.setAttribute("open", "");
   dialog.close ??= closed;
@@ -58,7 +55,8 @@ export function openClearHistory(onSaved) {
     run: async () => {
       await api(`/cases/${state.selectedCaseId}/tasks`, { method: "DELETE" });
       closeComments();
-      await Promise.all([loadTasks(), refreshUnread()]);
+      state.tasks = [];
+      await refreshUnread(); // The tasks' notifications went with them.
       onSaved();
     },
   });
@@ -123,7 +121,10 @@ export async function openNewCase(onSaved) {
   }
 }
 
-/** One task with a deadline, or a plan that repeats it over several weeks. */
+/**
+ * One task with a deadline, or a plan that repeats it over several weeks.
+ * `onSaved` is given the task to do first.
+ */
 export function openAssign(label, onSaved) {
   const dialog = openDialog(`
     <h2 id="modal-title">${label}：新增任務</h2>
@@ -184,7 +185,7 @@ export function openAssign(label, onSaved) {
     e.preventDefault();
     submitOnce(form.querySelector("[type=submit]"), async () => {
       const due = recurring.checked ? start.value : deadline.value.replace("T", " ");
-      await api(`/cases/${state.selectedCaseId}/assignments`, {
+      const assigned = await api(`/cases/${state.selectedCaseId}/assignments`, {
         method: "POST",
         body: {
           tasks: [
@@ -199,8 +200,9 @@ export function openAssign(label, onSaved) {
             : null,
         },
       });
-      await Promise.all([loadTasks(), refreshUnread()]);
-      onSaved();
+      // Like every list of tasks, the new ones come newest first.
+      state.tasks = [...assigned.tasks, ...state.tasks];
+      onSaved(assigned.tasks.at(-1));
     });
   });
 }

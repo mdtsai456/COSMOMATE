@@ -1,9 +1,10 @@
 import { api, setError, submitOnce } from "./api.js";
 import { commentPanel } from "./comments.js";
-import { loadTasks, refreshUnread } from "./data.js";
+import { refreshUnread } from "./data.js";
 import { deadlineInputValue, deadlineOrder, dueLabel } from "./dates.js";
 import { escapeHtml } from "./html.js";
 import { confirmDelete } from "./modals.js";
+import { keepingFocus } from "./page.js";
 import { isDone } from "./progress.js";
 import { closeComments, state } from "./state.js";
 import { offerUndo } from "./undo.js";
@@ -150,7 +151,23 @@ function board(name) {
 }
 
 export function renderTaskBoards() {
-  document.getElementById("task-boards").innerHTML = BOARDS_BY_VIEW[state.view].map(board).join("");
+  keepingFocus(() => {
+    document.getElementById("task-boards").innerHTML = BOARDS_BY_VIEW[state.view].map(board).join("");
+  });
+}
+
+/** Gives the keyboard to a task's button, or to the heading over the tasks when it is not there. */
+function focusButton(taskId, action) {
+  const button = document.querySelector(`[data-task-id="${taskId}"] [data-action="${action}"]`);
+  (button ?? document.getElementById("tasks-title")).focus();
+}
+
+/** The task whose button takes the keyboard when this one's goes away: the one below, or else above. */
+function neighbour(button) {
+  const alike = [...document.querySelectorAll(`#task-boards [data-action="${button.dataset.action}"]`)];
+  const at = alike.indexOf(button);
+  const near = alike[at + 1] ?? alike[at - 1];
+  return near ? taskIdOf(near) : null;
 }
 
 function toggleBoard(element) {
@@ -181,9 +198,12 @@ export function revealTask(taskId) {
   row.scrollIntoView({ block: "center" });
 }
 
-/** Reloads after a change. `onSaved` renders the whole page, whose numbers changed too. */
-async function saved(onSaved) {
-  await Promise.all([loadTasks(), refreshUnread()]);
+/**
+ * The server answers a change to a task with the task as it is now, which takes the place of
+ * what was known of it. `onSaved` renders the whole page, whose numbers changed too.
+ */
+function keep(task, onSaved) {
+  state.tasks = state.tasks.map((t) => (t.task_id === task.task_id ? task : t));
   onSaved();
 }
 
@@ -192,25 +212,31 @@ const ACTIONS = {
   "toggle-board": (_taskId, element) => toggleBoard(element),
   comments: toggleComments,
   // One press finishes a task, so one press takes it back.
-  complete: (taskId, button, onSaved) =>
+  complete: (taskId, button, onSaved) => {
+    const next = neighbour(button);
     submitOnce(button, async () => {
-      const { title } = state.tasks.find((t) => t.task_id === taskId);
-      await api(`/tasks/${taskId}/complete`, { method: "POST" });
-      offerUndo(`已完成「${title}」`, async () => {
-        await api(`/tasks/${taskId}/complete`, { method: "DELETE" });
-        await saved(onSaved);
+      const done = await api(`/tasks/${taskId}/complete`, { method: "POST" });
+      keep(done, onSaved);
+      focusButton(next, "complete");
+      offerUndo(`已完成「${done.title}」`, async () => {
+        keep(await api(`/tasks/${taskId}/complete`, { method: "DELETE" }), onSaved);
+        focusButton(taskId, "complete");
       });
-      await saved(onSaved);
-    }),
-  delete: (taskId, _button, onSaved) => {
+    });
+  },
+  delete: (taskId, button, onSaved) => {
     const { title } = state.tasks.find((t) => t.task_id === taskId);
+    const next = neighbour(button);
     confirmDelete({
       title: "刪除這個任務？",
       body: `「${title}」和它的留言會一併刪除，無法復原。`,
       action: "刪除任務",
       run: async () => {
         await api(`/tasks/${taskId}`, { method: "DELETE" });
-        await saved(onSaved);
+        state.tasks = state.tasks.filter((t) => t.task_id !== taskId);
+        await refreshUnread(); // The task's notifications went with it.
+        onSaved();
+        focusButton(next, "delete");
       },
     });
   },
@@ -219,10 +245,11 @@ const ACTIONS = {
     renderTaskBoards();
     document.querySelector(".edit-form input").focus();
   },
-  "cancel-edit": () => {
+  "cancel-edit": (taskId) => {
     state.editingTaskId = null;
     setError("");
     renderTaskBoards();
+    focusButton(taskId, "edit");
   },
   reply: (_taskId, button) => {
     state.replyingToId = Number(button.dataset.commentId);
@@ -230,15 +257,21 @@ const ACTIONS = {
     document.querySelector(".comment-form[data-parent-id] textarea").focus();
   },
   "cancel-reply": () => {
+    const commentId = state.replyingToId;
     state.replyingToId = null;
     renderTaskBoards();
+    document.querySelector(`[data-comment-id="${commentId}"]`)?.focus();
   },
 };
 
+/** Opens a task's thread. Reading it marks it read, and shows how many comments there are now. */
 async function loadComments(taskId) {
   state.comments = await api(`/tasks/${taskId}/comments`);
   state.commentTaskId = taskId;
   state.replyingToId = null;
+  const task = state.tasks.find((t) => t.task_id === taskId);
+  task.comment_count = state.comments.reduce((n, c) => n + 1 + c.replies.length, 0);
+  task.unread_comment_count = 0;
 }
 
 async function toggleComments(taskId) {
@@ -250,8 +283,6 @@ async function toggleComments(taskId) {
   setError("");
   try {
     await loadComments(taskId);
-    // Reading the comments marked them as read.
-    state.tasks.find((t) => t.task_id === taskId).unread_comment_count = 0;
     renderTaskBoards();
   } catch (err) {
     setError(err.message);
@@ -266,9 +297,10 @@ function saveEdit(taskId, form, onSaved) {
     if (deadline.value !== deadline.defaultValue) {
       body.deadline = deadline.value.replace("T", " ") || null;
     }
-    await api(`/tasks/${taskId}`, { method: "PATCH", body });
+    const edited = await api(`/tasks/${taskId}`, { method: "PATCH", body });
     state.editingTaskId = null;
-    await saved(onSaved);
+    keep(edited, onSaved);
+    focusButton(taskId, "edit");
   });
 }
 
@@ -281,7 +313,7 @@ function postComment(taskId, form) {
       method: "POST",
       body: { content, parent_comment_id: Number(form.dataset.parentId) || null },
     });
-    await Promise.all([loadComments(taskId), loadTasks()]);
+    await loadComments(taskId);
     renderTaskBoards();
   });
 }

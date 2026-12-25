@@ -28,14 +28,16 @@ export async function loadTasks() {
   if (caseId === state.selectedCaseId) Object.assign(state, { tasks, moods });
 }
 
-/** Returns whether new notifications arrived, in which case the tasks were reloaded too. */
+/**
+ * Counts the unread notifications, and returns whether their number changed.
+ * It grows when someone assigns or finishes a task, and shrinks when that is taken back.
+ */
 export async function refreshUnread() {
   try {
     const { count } = await api("/notifications/unread-count");
-    const grew = count > state.unreadCount;
+    const changed = count !== state.unreadCount;
     state.unreadCount = count;
-    if (grew && state.user) await loadTasks();
-    return grew;
+    return changed;
   } catch {
     return false; // Keep the last known count until the next poll.
   }

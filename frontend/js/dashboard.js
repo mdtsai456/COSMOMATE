@@ -6,7 +6,7 @@ import { formatTime } from "./dates.js";
 import { escapeHtml } from "./html.js";
 import { openAssign, openClearHistory, openNewCase } from "./modals.js";
 import { bindMoodCard, moodCard } from "./mood-card.js";
-import { showPage } from "./page.js";
+import { keepingFocus, showPage } from "./page.js";
 import { enterOverlay, isHere, recordPlace } from "./place.js";
 import { completion, studentLevel, TASKS_PER_LEVEL, tasksToNextLevel } from "./progress.js";
 import { caseTitle, resetTaskList, selectedCase, state } from "./state.js";
@@ -61,33 +61,34 @@ const icon = (paths) =>
 
 export function renderApp() {
   recordPlace();
+  // A dialog still open has done its work. Closing it hands the keyboard back to what opened it.
+  document.querySelector("dialog[open]")?.close();
   const stats = completion(state.tasks);
   const hasCase = Boolean(selectedCase());
-  showPage("app", `
-    <div class="dash${hasCase ? "" : " dash--solo"}${state.appEntered ? "" : " fade-in"}"
-      data-role="${state.user.role}">
-      ${hasCase ? sidebar(stats) : ""}
-      <div class="dash-main">
-        ${topBar()}
-        <main class="dash-body">${hasCase ? currentView(stats) : noCase()}</main>
+  keepingFocus(() => {
+    showPage("app", `
+      <div class="dash${hasCase ? "" : " dash--solo"}${state.appEntered ? "" : " fade-in"}"
+        data-role="${state.user.role}">
+        ${hasCase ? sidebar(stats) : ""}
+        <div class="dash-main">
+          ${topBar()}
+          <main class="dash-body">${hasCase ? currentView(stats) : noCase()}</main>
+        </div>
       </div>
-    </div>
-    <p class="toast" role="alert" data-error>${escapeHtml(state.error)}</p>
-    <div class="notif-panel" id="notif-panel" tabindex="-1" hidden>
-      <div class="notif-head">
-        <h2>通知</h2>
-        <button type="button" class="btn btn--quiet btn--small" id="mark-all-read" hidden>全部已讀</button>
+      <div class="notif-panel" id="notif-panel" tabindex="-1" hidden>
+        <div class="notif-head">
+          <h2>通知</h2>
+          <button type="button" class="btn btn--quiet btn--small" id="mark-all-read" hidden>全部已讀</button>
+        </div>
+        <ul class="notif-list"><li class="empty">載入中…</li></ul>
       </div>
-      <ul class="notif-list"><li class="empty">載入中…</li></ul>
-    </div>
-    <div id="modal-root"></div>
-  `);
+      <div id="modal-root"></div>
+    `);
+    if (document.getElementById("task-boards")) renderTaskBoards();
+  });
   state.appEntered = true;
   bindShell();
-  if (document.getElementById("task-boards")) {
-    renderTaskBoards();
-    bindTaskBoards(renderApp);
-  }
+  if (document.getElementById("task-boards")) bindTaskBoards(renderApp);
   bindMoodCard();
 }
 
@@ -271,7 +272,7 @@ function taskSection(stats) {
     <section class="task-section">
       <header class="section-head">
         <div>
-          <h2>${VIEWS[state.view].label}</h2>
+          <h2 id="tasks-title" tabindex="-1">${VIEWS[state.view].label}</h2>
           <p>${taskSummary(stats)}</p>
         </div>
         ${taskSectionButton()}
@@ -284,7 +285,7 @@ function taskSectionButton() {
   const { role } = state.user;
   if (state.view === "history") {
     return role === "Expert" && state.tasks.length
-      ? `<button type="button" class="btn btn--danger" id="clear-history-btn">清空紀錄</button>`
+      ? `<button type="button" class="btn btn--quiet is-danger" id="clear-history-btn">清空紀錄</button>`
       : "";
   }
   const label = ASSIGN_LABELS[role];
@@ -303,8 +304,19 @@ function bindShell() {
   document.querySelectorAll("[data-new-case]").forEach((button) => {
     button.addEventListener("click", () => openNewCase(renderApp));
   });
-  on("assign-btn", "click", () => openAssign(ASSIGN_LABELS[state.user.role], renderApp));
-  on("clear-history-btn", "click", () => openClearHistory(renderApp));
+  on("assign-btn", "click", () =>
+    openAssign(ASSIGN_LABELS[state.user.role], (task) => {
+      renderApp();
+      revealTask(task.task_id);
+    })
+  );
+  on("clear-history-btn", "click", () =>
+    openClearHistory(() => {
+      renderApp();
+      // The button went with the tasks, so the keyboard goes to the heading it stood beside.
+      document.getElementById("tasks-title").focus();
+    })
+  );
   on("cal-prev", "click", rerender(() => moveMonth(-1)));
   on("cal-next", "click", rerender(() => moveMonth(1)));
   on("status-range", "change", (e) => {
@@ -332,7 +344,7 @@ function bindShell() {
   document.querySelectorAll("[data-view]").forEach((button) => {
     button.addEventListener("click", () => {
       state.view = button.dataset.view;
-      state.error = "";
+      setError("");
       resetTaskList();
       renderApp();
       scrollTo(0, 0);
@@ -393,7 +405,7 @@ window.addEventListener("popstate", ({ state: place }) => {
     return;
   }
   state.view = place.view;
-  state.error = "";
+  setError("");
   if (place.caseId === state.selectedCaseId) {
     resetTaskList();
     renderApp();
@@ -415,7 +427,7 @@ async function showCase(caseId, markRead) {
     await Promise.all([known ? loadTasks() : loadCases(caseId), refreshUnread()]);
   } catch (err) {
     state.selectedCaseId = before;
-    state.error = err.message;
+    setError(err.message);
   }
   if (state.user) renderApp();
 }

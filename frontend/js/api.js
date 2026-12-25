@@ -34,12 +34,23 @@ function errorMessage(detail, status) {
   return Array.isArray(detail) ? "請檢查輸入的內容" : `請求失敗（${status}）`;
 }
 
-/** Shows a message where the user is looking: in the open dialog, or else on the page. */
+const TOAST_MS = 6000;
+let toastTimer;
+
+/**
+ * Shows a message where the user is looking: in the open dialog or beside the form, where it
+ * stays until the next try. Otherwise it floats over the page, and leaves by itself.
+ */
 export function setError(message) {
-  state.error = message;
+  const toast = document.getElementById("toast");
   const slot =
-    document.querySelector("dialog[open] [data-error]") ?? document.querySelector("[data-error]");
-  if (slot) slot.textContent = message;
+    document.querySelector("dialog[open] [data-error]") ??
+    document.querySelector("[data-error]") ??
+    toast;
+  slot.textContent = message;
+  if (slot !== toast) return;
+  clearTimeout(toastTimer);
+  if (message) toastTimer = setTimeout(() => toast.replaceChildren(), TOAST_MS);
 }
 
 /** Run a button's request, ignoring further clicks until it settles. */
