@@ -9,6 +9,11 @@ from app.main import app
 from tests.conftest import auth_header, login, primary_case_id
 
 
+@pytest.fixture(autouse=True)
+def demo_data(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DEMO_DATA", "1")
+
+
 @pytest.mark.parametrize("change", ["rename", "delete"])
 def test_restart_preserves_edited_demo_case(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str

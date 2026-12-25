@@ -22,7 +22,12 @@ def list_notifications(
             n.*,
             a.display_name AS actor_name,
             a.role AS actor_role,
-            t.title AS task_title
+            t.title AS task_title,
+            CASE n.type
+                WHEN 'task_assigned' THEN
+                    (SELECT COUNT(*) FROM tasks s WHERE s.assignment_id = t.assignment_id)
+                ELSE 1
+            END AS task_count
         FROM notifications n
         JOIN users a ON a.user_id = n.actor_id
         JOIN tasks t ON t.task_id = n.task_id

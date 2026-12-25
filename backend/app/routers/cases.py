@@ -7,8 +7,9 @@ from fastapi import APIRouter, HTTPException, status
 
 from app.access import require_case, require_role
 from app.auth import CurrentUser
+from app.cases import keep_done_count, record_change
 from app.db import Database
-from app.schemas import CaseCreateRequest, CaseOut, TaskOut
+from app.schemas import CaseCreateRequest, CaseOut, Id, TaskOut
 from app.tasks import fetch_tasks
 
 router = APIRouter(prefix="/cases", tags=["cases"])
@@ -69,15 +70,17 @@ def create_case(body: CaseCreateRequest, user: CurrentUser, conn: Database) -> d
 
 
 @router.get("/{case_id}/tasks", response_model=list[TaskOut])
-def list_case_tasks(case_id: int, user: CurrentUser, conn: Database) -> list[dict[str, Any]]:
+def list_case_tasks(case_id: Id, user: CurrentUser, conn: Database) -> list[dict[str, Any]]:
     require_case(conn, case_id, user)
     return fetch_tasks(conn, user["user_id"], "ta.case_id", case_id)
 
 
 @router.delete("/{case_id}/tasks", status_code=status.HTTP_204_NO_CONTENT)
-def clear_case_tasks(case_id: int, user: CurrentUser, conn: Database) -> None:
+def clear_case_tasks(case_id: Id, user: CurrentUser, conn: Database) -> None:
     require_case(conn, case_id, user)
     require_role(user, "Expert", detail="只有本案專家可以清空紀錄")
+    keep_done_count(conn, "ta.case_id", case_id)
     # Tasks, their comments and their notifications go with the assignments.
     conn.execute("DELETE FROM task_assignments WHERE case_id = ?", (case_id,))
+    record_change(conn, case_id)
     conn.commit()

@@ -1,6 +1,6 @@
 import { api, setError, submitOnce } from "./api.js";
 import { commentPanel } from "./comments.js";
-import { changeTasks, keepComments, loadDueTasks, recountUnread } from "./data.js";
+import { changeTasks, keepComments, loadNews, loadTasks } from "./data.js";
 import { deadlineInputValue, deadlineOrder, dueLabel } from "./dates.js";
 import { escapeHtml } from "./html.js";
 import { confirmDelete } from "./modals.js";
@@ -97,10 +97,10 @@ function editForm(t) {
   return `
     <form class="form edit-form" data-form="edit">
       <label>標題
-        <input name="title" value="${escapeHtml(t.title)}" required />
+        <input name="title" value="${escapeHtml(t.title)}" required maxlength="200" />
       </label>
       <label>內容
-        <textarea name="content" rows="2">${escapeHtml(t.content)}</textarea>
+        <textarea name="content" rows="2" maxlength="2000">${escapeHtml(t.content)}</textarea>
       </label>
       <label>截止時間
         <input name="deadline" type="datetime-local" value="${deadlineInputValue(t.deadline)}" />
@@ -126,6 +126,8 @@ function board(name) {
 
   const folds = tasks.length > 1;
   const open = !folds || isOpen(name, tasks);
+  // Closed, the board hides the marks on its tasks that tell of comments nobody read yet.
+  const unread = open ? 0 : tasks.reduce((n, t) => n + t.unread_comment_count, 0);
   const toggle = folds
     ? `<button type="button" class="btn btn--quiet btn--small" data-action="toggle-board"
         aria-expanded="${open}">${open ? "收起" : `展開 ${tasks.length} 筆`}</button>`
@@ -144,7 +146,9 @@ function board(name) {
   return `
     <section class="task-board" data-board="${name}">
       <header class="task-board-head">
-        <h3>${title}<span>${tasks.length}</span></h3>
+        <h3>${title}<span>${tasks.length}</span>${
+          unread ? `<em>${unread} 則未讀留言</em>` : ""
+        }</h3>
         ${toggle}
       </header>
       ${list}
@@ -240,7 +244,7 @@ async function ask(onSaved, path, options) {
     return await api(path, options);
   } catch (err) {
     if (BEHIND.includes(err.status)) {
-      await loadDueTasks().catch(() => {});
+      await loadTasks().catch(() => {});
       onSaved();
     }
     throw err;
@@ -283,7 +287,8 @@ const ACTIONS = {
         };
         await ask(drawn, `/tasks/${taskId}`, { method: "DELETE" });
         changeTasks((tasks) => tasks.filter((t) => t.task_id !== taskId));
-        await recountUnread();
+        // Its notifications went with it.
+        await loadNews().catch(() => {});
         drawn();
         focusButton(next, "delete");
       },

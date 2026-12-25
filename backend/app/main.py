@@ -51,8 +51,10 @@ class SiteFiles(StaticFiles):
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     init_db()
-    with closing(get_connection()) as conn:
-        seed_demo_data(conn)
+    # The demo accounts share a published password, so they are only made where asked for.
+    if os.environ.get("DEMO_DATA") == "1":
+        with closing(get_connection()) as conn:
+            seed_demo_data(conn)
 
     if not os.environ.get("SQLITE_BACKUP_BUCKET"):
         yield

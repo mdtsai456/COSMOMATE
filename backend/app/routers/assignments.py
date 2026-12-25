@@ -7,12 +7,14 @@ from fastapi import APIRouter, HTTPException, status
 
 from app import taiwan
 from app.access import require_case, require_role
+from app.cases import record_change
 from app.auth import CurrentUser
 from app.db import Database
 from app.notifications import notify_case
 from app.schemas import (
     AssignmentCreateRequest,
     AssignmentCreateResponse,
+    Id,
     RecurringPlanIn,
     TaskItemIn,
 )
@@ -48,10 +50,11 @@ def expand_recurring_task(template: TaskItemIn, plan: RecurringPlanIn) -> list[T
     for number, day in enumerate(dates, start=1):
         session = f"每次 {plan.daily_duration}（第 {number}/{len(dates)} 次）"
         tasks.append(
-            TaskItemIn(
-                title=template.title,
-                content=f"{template.content}\n{session}" if template.content else session,
-                deadline=f"{day} 18:00:00",
+            template.model_copy(
+                update={
+                    "content": f"{template.content}\n{session}" if template.content else session,
+                    "deadline": f"{day} 18:00:00",
+                }
             )
         )
     return tasks
@@ -59,7 +62,7 @@ def expand_recurring_task(template: TaskItemIn, plan: RecurringPlanIn) -> list[T
 
 @router.post("/{case_id}/assignments", response_model=AssignmentCreateResponse)
 def create_assignment(
-    case_id: int, body: AssignmentCreateRequest, user: CurrentUser, conn: Database
+    case_id: Id, body: AssignmentCreateRequest, user: CurrentUser, conn: Database
 ) -> dict[str, object]:
     case = require_case(conn, case_id, user)
     require_role(user, "Parent", "Expert", detail="只有家長與專家可以指派任務")
@@ -85,7 +88,9 @@ def create_assignment(
         ).lastrowid
         for task in tasks
     ]
-    notify_case(conn, "task_assigned", case, task_ids, user["user_id"])
+    # Told once, however many tasks there are. The first is the one to do first.
+    notify_case(conn, "task_assigned", case, task_ids[0], user["user_id"])
+    record_change(conn, case_id)
     conn.commit()
     return {
         "assignment_id": assignment_id,

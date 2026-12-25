@@ -1,3 +1,5 @@
+import { isDone } from "./progress.js";
+
 const TOKEN_KEY = "pcp_token";
 
 const signedOut = () => ({
@@ -41,6 +43,11 @@ export function clearSession() {
 
 export function selectedCase() {
   return state.cases.find((c) => c.case_id === state.selectedCaseId);
+}
+
+/** The finished tasks a student's level is made of, those deleted since among them. */
+export function earnedCount() {
+  return state.tasks.filter(isDone).length + (selectedCase()?.removed_done_count ?? 0);
 }
 
 export const caseTitle = (c) => c.case_name || `Case #${c.case_id}`;

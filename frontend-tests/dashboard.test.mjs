@@ -85,7 +85,7 @@ globalThis.document = {
 };
 
 const { renderApp } = await import("../frontend/js/dashboard.js");
-const { loadDueTasks } = await import("../frontend/js/data.js");
+const { loadTasks } = await import("../frontend/js/data.js");
 const { clearSession, state } = await import("../frontend/js/state.js");
 
 /** Waits until what was asked for, let go or failed has been heard of, and the page is drawn. */
@@ -160,7 +160,7 @@ const marks = () => [...there.body.marks];
 /** The news brings the tasks of the selected case, as when the tab is looked at again. */
 async function bringNews() {
   server();
-  await loadDueTasks();
+  await loadTasks();
   renderApp();
 }
 
@@ -410,7 +410,7 @@ test("a notification does not take the user from a case chosen after it", async 
 
 test("a case that is not among the cases yet is looked up, and then shown", async () => {
   lookAt("history");
-  const cases = [...state.cases, { case_id: 4, case_name: "Case 4", student_name: "學生" }];
+  const cases = [...state.cases, { case_id: 4, revision: 0, case_name: "Case 4", student_name: "學生" }];
   const asked = [];
   globalThis.fetch = async (path) => {
     asked.push(path);
@@ -424,6 +424,18 @@ test("a case that is not among the cases yet is looked up, and then shown", asyn
   assert.deepEqual(asked.slice(0, 2), [READ, "/cases"]);
   assert.deepEqual(shown(), { view: "open", caseId: 4 });
   assert.equal(state.cases.length, 4);
+});
+
+test("a student chooses among cases only when there is more than one", () => {
+  lookAt("open");
+  Object.assign(state, { user: { role: "Student", display_name: "學生 A" } });
+  renderApp();
+  assert.match(there.html, /id="case-select"/);
+  assert.doesNotMatch(there.html, /data-new-case/);
+
+  state.cases = state.cases.slice(1, 2);
+  renderApp();
+  assert.doesNotMatch(there.html, /id="case-select"/);
 });
 
 test("a case the user turns out not to have leaves the page as it was", async () => {

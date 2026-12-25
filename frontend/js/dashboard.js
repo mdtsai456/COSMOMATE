@@ -1,7 +1,7 @@
 import { achievementsSection, levelImage } from "./achievements.js";
 import { api, endSession, setError, submitOnce } from "./api.js";
 import { calendarCard, moveMonth } from "./calendar.js";
-import { loadCaseList, readAllNotifications, refreshUnread, selectCase } from "./data.js";
+import { loadNews, refreshUnread, selectCase } from "./data.js";
 import { formatTime } from "./dates.js";
 import { escapeHtml } from "./html.js";
 import {
@@ -14,7 +14,7 @@ import { bindMoodCard, moodCard } from "./mood-card.js";
 import { keepingInput, showPage } from "./page.js";
 import { enterOverlay, isHere, recordPlace } from "./place.js";
 import { completion, studentLevel, TASKS_PER_LEVEL, tasksToNextLevel } from "./progress.js";
-import { caseTitle, resetTaskList, selectedCase, state } from "./state.js";
+import { caseTitle, earnedCount, resetTaskList, selectedCase, state } from "./state.js";
 import { statusSection } from "./status.js";
 import { bindTaskBoards, renderTaskBoards, revealTask } from "./task-board.js";
 
@@ -37,7 +37,7 @@ const VIEWS = {
   achievements: {
     label: "達成成就",
     icon: `<path d="M8 5h8v5a4 4 0 0 1-8 0V5Z"/><path d="M8 7H5a2 2 0 0 0 2 4"/><path d="M16 7h3a2 2 0 0 1-2 4"/><path d="M12 14v3"/><path d="M9 20h6"/>`,
-    count: (stats) => studentLevel(stats.done),
+    count: () => studentLevel(earnedCount()),
   },
 };
 
@@ -148,7 +148,9 @@ export function renderApp() {
  * A page that waits for another case takes no press, so nothing on it is being filled in.
  */
 export function isBusy() {
-  const filling = ".dash-body:not([inert]) form, textarea:focus";
+  // The box for a new comment is there as long as a thread is open. Only typing in it counts,
+  // and what was typed and left is kept when the page is drawn again.
+  const filling = `.dash-body:not([inert]) form:not([data-form="comment"]), textarea:focus`;
   return Boolean(
     document.querySelector(`${filling}, dialog[open], #notif-panel:not([hidden])`)
   );
@@ -157,14 +159,14 @@ export function isBusy() {
 function currentView(stats) {
   switch (state.view) {
     case "achievements":
-      return achievementsSection(studentLevel(stats.done));
+      return achievementsSection(studentLevel(earnedCount()));
     case "status":
       return statusSection();
     case "history":
       return taskSection(stats);
     default:
       return `
-        ${state.user.role === "Student" ? levelCard(stats.done) : ""}
+        ${state.user.role === "Student" ? levelCard(earnedCount()) : ""}
         <section class="dash-stats" aria-label="總覽">
           ${progressCard(stats)}
           ${calendarCard()}
@@ -224,12 +226,14 @@ function topBar() {
 
 function casePicker() {
   const { role } = state.user;
-  if (role === "Student" || !state.cases.length) return "";
+  const isStudent = role === "Student";
+  // A student usually has one case, and then there is nothing to choose.
+  if (state.cases.length < (isStudent ? 2 : 1)) return "";
 
   const options = state.cases.map(
     (c) => `
       <option value="${c.case_id}"${c.case_id === state.selectedCaseId ? " selected" : ""}>
-        ${escapeHtml(caseTitle(c))}（${escapeHtml(c.student_name)}）
+        ${escapeHtml(caseTitle(c))}（${escapeHtml(isStudent ? c.parent_name : c.student_name)}）
       </option>`
   );
   return `
@@ -262,7 +266,9 @@ function notificationItem(n) {
     <li>
       <button type="button" class="notif-item${n.is_read ? "" : " unread"}"
         data-notif-id="${n.notification_id}" data-case-id="${n.case_id}" data-task="${n.task_id}">
-        <span>${n.type === "task_completed" ? "任務已完成" : "新任務指派"}：${escapeHtml(n.task_title)}</span>
+        <span>${n.type === "task_completed" ? "任務已完成" : "新任務指派"}：${escapeHtml(n.task_title)}${
+          n.task_count > 1 ? `（共 ${n.task_count} 個）` : ""
+        }</span>
         <small>${escapeHtml(n.actor_name)}（${n.actor_role}）${formatTime(n.created_at)}</small>
       </button>
     </li>`;
@@ -397,7 +403,7 @@ function bindShell() {
   });
   on("mark-all-read", "click", (e) => {
     submitOnce(e.target, async () => {
-      await readAllNotifications();
+      await api("/notifications/read", { method: "POST", body: {} });
       await Promise.all([refreshUnread(), fillNotifications()]);
       paintUnreadBadge();
     });
@@ -506,7 +512,7 @@ async function showCase(caseId, { view = state.view, markRead } = {}) {
     await markRead?.();
     // A case created since the page was loaded is not among the cases yet.
     const known = state.cases.some((c) => c.case_id === caseId);
-    if (awaited === asking && !known) await loadCaseList();
+    if (awaited === asking && !known) await loadNews();
     if (awaited !== asking) return;
     resetTaskList();
     await Promise.all([selectCase(caseId), refreshUnread()]);

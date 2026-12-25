@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import AfterValidator, BaseModel, Field, StringConstraints
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints, model_validator
 
 
 Role = Literal["Student", "Parent", "Expert", "Admin"]
@@ -10,12 +10,21 @@ Role = Literal["Student", "Parent", "Expert", "Admin"]
 # Text people type is trimmed on the way in. Required text may not be blank,
 # and optional text that is blank counts as left out.
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
-OptionalText = Annotated[str | None, AfterValidator(lambda text: (text or "").strip() or None)]
+Title = Annotated[Text, Field(max_length=200)]
+
+
+def optional_text(max_length: int) -> Any:
+    text = Annotated[str, StringConstraints(strip_whitespace=True, max_length=max_length)]
+    return Annotated[text | None, AfterValidator(lambda given: given or None)]
+
+
+# The largest number SQLite can look for.
+Id = Annotated[int, Field(ge=1, le=2**63 - 1)]
 
 
 class LoginRequest(BaseModel):
-    username: str
-    password: str
+    username: str = Field(max_length=100)
+    password: str = Field(max_length=200)
 
 
 class LoginResponse(BaseModel):
@@ -52,20 +61,22 @@ class CaseOut(BaseModel):
     parent_name: str
     expert_id: int
     expert_name: str
+    revision: int
+    removed_done_count: int
     created_at: str
     updated_at: str
 
 
 class CaseCreateRequest(BaseModel):
-    student_id: int
-    parent_id: int
-    case_name: OptionalText = None
+    student_id: Id
+    parent_id: Id
+    case_name: optional_text(100) = None
 
 
 class TaskItemIn(BaseModel):
-    title: Text
-    content: OptionalText = None
-    deadline: OptionalText = None
+    title: Title
+    content: optional_text(2000) = None
+    deadline: optional_text(100) = None
 
 
 class RecurringPlanIn(BaseModel):
@@ -75,8 +86,14 @@ class RecurringPlanIn(BaseModel):
 
 
 class AssignmentCreateRequest(BaseModel):
-    tasks: list[TaskItemIn] = Field(min_length=1)
+    tasks: list[TaskItemIn] = Field(min_length=1, max_length=100)
     recurring: RecurringPlanIn | None = None
+
+    @model_validator(mode="after")
+    def plan_repeats_one_task(self) -> Self:
+        if self.recurring and len(self.tasks) > 1:
+            raise ValueError("a recurring plan repeats exactly one task")
+        return self
 
 
 class TaskOut(BaseModel):
@@ -106,14 +123,14 @@ class AssignmentCreateResponse(BaseModel):
 
 class TaskUpdateRequest(BaseModel):
     # May be left out, but never null: every task has a title.
-    title: Text = ""
-    content: OptionalText = None
-    deadline: OptionalText = None
+    title: Title = ""
+    content: optional_text(2000) = None
+    deadline: optional_text(100) = None
 
 
 class CommentCreateRequest(BaseModel):
     content: Text = Field(max_length=2000)
-    parent_comment_id: int | None = None
+    parent_comment_id: Id | None = None
 
 
 class CommentOut(BaseModel):
@@ -140,6 +157,8 @@ class NotificationOut(BaseModel):
     actor_name: str
     actor_role: Role
     task_title: str
+    # How many tasks the notification is about: all that are left of an assignment.
+    task_count: int
     is_read: int
     created_at: str
 
@@ -168,5 +187,5 @@ class MoodJournalOut(BaseModel):
 
 class MoodUpsertRequest(BaseModel):
     mood: MoodKind
-    note: OptionalText = Field(default=None, max_length=80)
+    note: optional_text(80) = None
     entry_date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
