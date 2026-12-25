@@ -9,7 +9,8 @@ const ERROR = `<p class="error" role="alert" data-error></p>`;
 const CANCEL = `<button type="button" class="btn btn--quiet" data-cancel>取消</button>`;
 
 /**
- * Shows a dialog until it is cancelled or the page is rendered again.
+ * Shows a dialog until it is cancelled or its work is done. It lies outside the page, so an
+ * answer that draws the page again leaves it and what was typed in it alone.
  * The browser keeps the keyboard inside it and closes it on Escape; Back closes it too.
  */
 function openDialog(html, kind = "") {
@@ -30,7 +31,21 @@ function openDialog(html, kind = "") {
   return dialog;
 }
 
-/** Asks before something is deleted for good, then runs `run`. */
+/**
+ * Closes a dialog whose work is done, at once: what is said next is said on the page.
+ * The keyboard goes back to what opened it.
+ */
+function shut(dialog) {
+  dialog.close();
+  dialog.remove();
+}
+
+/** Signing out leaves no dialog over the login form. */
+window.addEventListener("session-end", () => {
+  document.getElementById("modal-root").replaceChildren();
+});
+
+/** Asks before something is deleted for good, then runs `run`, which is given what closes it. */
 export function confirmDelete({ title, body, action, run }) {
   const dialog = openDialog(
     `<h2 id="modal-title">${title}</h2>
@@ -42,9 +57,10 @@ export function confirmDelete({ title, body, action, run }) {
     </div>`,
     "modal--narrow"
   );
+  const close = () => shut(dialog);
   dialog
     .querySelector("[data-confirm]")
-    .addEventListener("click", (e) => submitOnce(e.target, run));
+    .addEventListener("click", (e) => submitOnce(e.target, () => run(close)));
 }
 
 export function openClearHistory(onSaved) {
@@ -52,14 +68,15 @@ export function openClearHistory(onSaved) {
     title: "清空這個 Case 的紀錄？",
     body: `專家與家長指派的 ${state.tasks.length} 筆任務和它們的留言都會刪除，無法復原。`,
     action: "全部刪除",
-    run: async () => {
+    run: async (close) => {
       const caseId = state.selectedCaseId;
       await api(`/cases/${caseId}/tasks`, { method: "DELETE" });
-      // As with an assignment, Back may have taken the user to another case meanwhile.
-      if (caseId !== state.selectedCaseId) return;
+      // As with an assignment, the user may have gone on to another case meanwhile.
+      if (caseId !== state.selectedCaseId) return close();
       closeComments();
       changeTasks(() => []);
       await recountUnread();
+      close();
       onSaved();
     },
   });
@@ -107,6 +124,7 @@ export async function openNewCase(onSaved) {
         },
       });
       await loadCases(created.case_id);
+      shut(dialog);
       onSaved();
     });
   });
@@ -203,7 +221,8 @@ export function openAssign(label, onSaved) {
             : null,
         },
       });
-      // The answer may arrive after Back took the user to another case, whose tasks these are not.
+      shut(dialog);
+      // The answer may arrive after the user went on to another case, whose tasks these are not.
       if (assigned.case_id !== state.selectedCaseId) return;
       // Like every list of tasks, the new ones come newest first. A list that arrived while
       // the answer was on its way may hold them already.

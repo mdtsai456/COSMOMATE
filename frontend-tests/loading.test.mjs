@@ -11,6 +11,7 @@ const {
   changeMoods,
   changeTasks,
   keepComments,
+  loadDueTasks,
   loadNews,
   loadSession,
   loadTasks,
@@ -241,6 +242,32 @@ test("tasks that could not be loaded after a change here are owed to the next ne
   there.down = false;
   assert.equal(await loadNews(), true);
   assert.deepEqual(state.tasks, [{ task_id: 7 }]);
+});
+
+test("tasks that could not be loaded after the server refused are owed as well", async () => {
+  const there = server({ count: 2, tasks: [{ task_id: 7 }] });
+  Object.assign(state, { selectedCaseId: 1, unreadCount: 2, tasks: [] });
+
+  there.down = true;
+  await assert.rejects(loadDueTasks(), /無法連線/);
+
+  // The count says nothing new, and still the tasks are asked for.
+  there.down = false;
+  assert.equal(await loadNews(), true);
+  assert.deepEqual(state.tasks, [{ task_id: 7 }]);
+});
+
+test("a count that arrives after the user signed out is nobody's news", async () => {
+  const there = server({ count: 3, holdCount: true });
+  Object.assign(state, { token: "theirs", selectedCaseId: 1, unreadCount: 1 });
+
+  const news = loadNews();
+  clearSession();
+  there.letCountGo();
+
+  assert.equal(await news, false);
+  assert.equal(state.unreadCount, 0);
+  assert.deepEqual(there.asked, ["unread-count"]);
 });
 
 test("what one session still owed is not loaded for the next", async () => {

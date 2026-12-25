@@ -1621,6 +1621,12 @@ body.login-active {
   color: var(--ink);
 }
 
+/* Its comments are on their way. */
+.comment-btn[aria-busy="true"] {
+  cursor: progress;
+  opacity: 0.55;
+}
+
 /* A closed board: its first task on a pile of the rest. Press anywhere on it to open. */
 .task-pile {
   cursor: pointer;

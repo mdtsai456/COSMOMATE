@@ -46,8 +46,8 @@ function renderOffline() {
 
 /** Rendering replaces the page, so it waits until nothing is being filled in. */
 function showNews(arrived) {
-  renderDue ||= arrived;
   if (!state.user) return;
+  renderDue ||= arrived;
   if (renderDue && !isBusy()) {
     renderDue = false;
     renderApp();
@@ -58,9 +58,12 @@ function showNews(arrived) {
 
 /** Asked every few seconds, and with `afterAbsence` when the tab is looked at again. */
 async function catchUp(afterAbsence = false) {
-  if (document.hidden || !state.user) return;
+  const { user } = state;
+  if (document.hidden || !user) return;
   try {
-    showNews(await loadNews(afterAbsence));
+    const arrived = await loadNews(afterAbsence);
+    // The answer is for whoever asked. Someone else may be signed in by now.
+    if (state.user === user) showNews(arrived);
   } catch {
     // The next time tries again. The count may have arrived without the tasks.
     paintUnreadBadge();

@@ -72,8 +72,11 @@ export async function loadTasks() {
  * It grows when someone assigns or finishes a task, and shrinks when that is taken back.
  */
 export async function refreshUnread() {
+  const { token } = state;
   try {
     const { count } = await api("/notifications/unread-count");
+    // A count asked for before the user signed out is nobody's.
+    if (token !== state.token) return false;
     const changed = count !== state.unreadCount;
     state.unreadCount = count;
     return changed;
@@ -86,10 +89,11 @@ export async function refreshUnread() {
 let tasksDue = false;
 
 /**
- * Loads the tasks that are owed. What comes to be owed while they are on their way is owed to
- * the next load, and so are they if this one fails.
+ * Loads the tasks because something says they changed. What comes to be owed while they are on
+ * their way is owed to the next load, and so are they if this one fails: `loadNews` then brings
+ * them.
  */
-async function loadDueTasks() {
+export async function loadDueTasks() {
   tasksDue = false;
   try {
     await loadTasks();

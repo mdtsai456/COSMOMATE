@@ -63,8 +63,8 @@ export function renderApp() {
   // A request can end after the login did. The login page is on screen then, and stays.
   if (!state.user) return;
   recordPlace();
-  // A dialog still open has done its work. Closing it hands the keyboard back to what opened it.
-  document.querySelector("dialog[open]")?.close();
+  // Open notifications stay open, with what they list, when an answer draws the page again.
+  const listed = document.querySelector("#notif-panel:not([hidden]) .notif-list")?.innerHTML;
   const stats = completion(state.tasks);
   const hasCase = Boolean(selectedCase());
   keepingInput(() => {
@@ -77,19 +77,22 @@ export function renderApp() {
           <main class="dash-body">${hasCase ? currentView(stats) : noCase()}</main>
         </div>
       </div>
-      <div class="notif-panel" id="notif-panel" tabindex="-1" hidden>
+      <div class="notif-panel" id="notif-panel" tabindex="-1"${listed ? "" : " hidden"}>
         <div class="notif-head">
           <h2>通知</h2>
           <button type="button" class="btn btn--quiet btn--small" id="mark-all-read" hidden>全部已讀</button>
         </div>
-        <ul class="notif-list"><li class="empty">載入中…</li></ul>
+        <ul class="notif-list">${listed ?? `<li class="empty">載入中…</li>`}</ul>
       </div>
-      <div id="modal-root"></div>
     `);
     renderTaskBoards();
   });
   state.appEntered = true;
   bindShell();
+  if (listed) {
+    document.getElementById("notif-btn").setAttribute("aria-expanded", true);
+    fillNotifications();
+  }
   if (document.getElementById("task-boards")) bindTaskBoards(renderApp);
   bindMoodCard();
 }
@@ -215,11 +218,16 @@ function notificationItem(n) {
     </li>`;
 }
 
-async function fillNotifications(panel) {
+/** Lists the notifications in the panel that is on the page when they arrive, if one is. */
+async function fillNotifications() {
   try {
     const items = await api("/notifications");
-    panel.querySelector(".notif-list").innerHTML =
-      items.map(notificationItem).join("") || `<li class="empty">目前沒有通知</li>`;
+    const panel = document.getElementById("notif-panel");
+    if (!panel) return;
+    keepingInput(() => {
+      panel.querySelector(".notif-list").innerHTML =
+        items.map(notificationItem).join("") || `<li class="empty">目前沒有通知</li>`;
+    });
     panel.querySelector("#mark-all-read").hidden = items.every((n) => n.is_read);
   } catch (err) {
     setError(err.message);
@@ -279,7 +287,7 @@ function taskSection(stats) {
         </div>
         ${taskSectionButton()}
       </header>
-      <div id="task-boards"></div>
+      <div id="task-boards" data-drawn-for="${state.view}"></div>
     </section>`;
 }
 
@@ -329,7 +337,7 @@ function bindShell() {
   const panel = document.getElementById("notif-panel");
   on("notif-btn", "click", () => {
     showNotifications(panel.hidden);
-    if (!panel.hidden) fillNotifications(panel);
+    if (!panel.hidden) fillNotifications();
   });
   panel.addEventListener("click", (e) => {
     const item = e.target.closest("[data-notif-id]");
@@ -338,7 +346,7 @@ function bindShell() {
   on("mark-all-read", "click", (e) => {
     submitOnce(e.target, async () => {
       await readAllNotifications();
-      await Promise.all([refreshUnread(), fillNotifications(panel)]);
+      await Promise.all([refreshUnread(), fillNotifications()]);
       paintUnreadBadge();
     });
   });
@@ -370,10 +378,12 @@ function showNotifications(open) {
   }
 }
 
-/** Pressing anywhere outside the panel closes it, and so does Escape. */
-document.addEventListener("pointerdown", (e) => {
-  if (!e.target.closest("#notif-panel, #notif-btn")) showNotifications(false);
-});
+/** Pressing anywhere outside the panel closes it, with the keyboard too, and so does Escape. */
+for (const press of ["pointerdown", "click"]) {
+  document.addEventListener(press, (e) => {
+    if (!e.target.closest("#notif-panel, #notif-btn")) showNotifications(false);
+  });
+}
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") showNotifications(false);
 });
@@ -436,6 +446,7 @@ async function showCase(caseId, markRead) {
 
 /** Opening a notification marks it read and shows the task it is about. */
 async function openNotification({ notifId, caseId, task }) {
+  showNotifications(false);
   state.view = "open";
   await showCase(Number(caseId), () =>
     api("/notifications/read", { method: "POST", body: { ids: [Number(notifId)] } })

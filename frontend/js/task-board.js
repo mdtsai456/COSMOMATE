@@ -1,6 +1,6 @@
 import { api, setError, submitOnce } from "./api.js";
 import { commentPanel } from "./comments.js";
-import { changeTasks, keepComments, loadTasks, recountUnread } from "./data.js";
+import { changeTasks, keepComments, loadDueTasks, recountUnread } from "./data.js";
 import { deadlineInputValue, deadlineOrder, dueLabel } from "./dates.js";
 import { escapeHtml } from "./html.js";
 import { confirmDelete } from "./modals.js";
@@ -53,6 +53,7 @@ function taskActions(t) {
     <div class="task-actions">
       <button type="button" class="comment-btn" data-action="comments"
         aria-expanded="${state.commentTaskId === t.task_id}"
+        aria-busy="${state.commentWantedId === t.task_id && state.commentTaskId !== t.task_id}"
         aria-label="留言 ${t.comment_count} 則${unread ? `，${unread} 則未讀` : ""}">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
           <path d="M21 12a8.5 8.5 0 0 1-8.5 8.5H8l-4 3v-3.5A8.5 8.5 0 1 1 21 12Z"/>
@@ -150,10 +151,13 @@ function board(name) {
     </section>`;
 }
 
-/** Does nothing in a view without boards, where the user may be by the time an answer arrives. */
+/**
+ * Does nothing unless the page on screen is that of the view in the state. An answer may find
+ * the user in a view without boards, or on the old page while another case and view load.
+ */
 export function renderTaskBoards() {
   const boards = document.getElementById("task-boards");
-  if (!boards) return;
+  if (boards?.dataset.drawnFor !== state.view) return;
   keepingInput(() => {
     boards.innerHTML = BOARDS_BY_VIEW[state.view].map(board).join("");
   });
@@ -236,7 +240,7 @@ async function ask(onSaved, path, options) {
     return await api(path, options);
   } catch (err) {
     if (BEHIND.includes(err.status)) {
-      await loadTasks().catch(() => {});
+      await loadDueTasks().catch(() => {});
       onSaved();
     }
     throw err;
@@ -252,6 +256,8 @@ const ACTIONS = {
     const next = neighbour(button);
     submitOnce(button, async () => {
       const done = await ask(onSaved, `/tasks/${taskId}/complete`, { method: "POST" });
+      // Signed out meanwhile: the page the offer to take it back belongs to is gone.
+      if (!state.user) return;
       keep(done, onSaved);
       focusButton(next, "complete");
       offerUndo(`已完成「${done.title}」`, async () => {
@@ -267,11 +273,16 @@ const ACTIONS = {
       title: "刪除這個任務？",
       body: `「${title}」和它的留言會一併刪除，無法復原。`,
       action: "刪除任務",
-      run: async () => {
-        await ask(onSaved, `/tasks/${taskId}`, { method: "DELETE" });
+      run: async (close) => {
+        // The dialog goes before the page is drawn, also when the task turns out to be gone.
+        const drawn = () => {
+          close();
+          onSaved();
+        };
+        await ask(drawn, `/tasks/${taskId}`, { method: "DELETE" });
         changeTasks((tasks) => tasks.filter((t) => t.task_id !== taskId));
         await recountUnread();
-        onSaved();
+        drawn();
         focusButton(next, "delete");
       },
     });
@@ -304,24 +315,30 @@ async function loadComments(taskId, onSaved) {
   keepComments(taskId, await ask(onSaved, `/tasks/${taskId}/comments`));
 }
 
-/** Opens a task's thread. A second press closes it, also while its comments are on their way. */
+/**
+ * Opens a task's thread, or closes it when it is open. While its comments are on their way the
+ * button shows it, and pressing it again asks for nothing more.
+ */
 async function toggleComments(taskId, _button, onSaved) {
   const wanted = state.commentWantedId;
-  if ([wanted, state.commentTaskId].includes(taskId)) {
+  if (state.commentTaskId === taskId) {
     closeComments();
     // Closing the open thread leaves another one that is on its way wanted.
     if (wanted !== taskId) state.commentWantedId = wanted;
     renderTaskBoards();
     return;
   }
+  if (wanted === taskId) return;
   setError("");
   state.commentWantedId = taskId;
+  renderTaskBoards();
   try {
     await loadComments(taskId, onSaved);
     renderTaskBoards();
   } catch (err) {
     // The thread that is open, if any, is the one wanted again.
     if (state.commentWantedId === taskId) state.commentWantedId = state.commentTaskId;
+    renderTaskBoards();
     setError(err.message);
   }
 }
