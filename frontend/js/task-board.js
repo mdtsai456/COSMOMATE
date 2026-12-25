@@ -150,10 +150,19 @@ function board(name) {
     </section>`;
 }
 
+/** Does nothing in a view without boards, where the user may be by the time an answer arrives. */
 export function renderTaskBoards() {
+  const boards = document.getElementById("task-boards");
+  if (!boards) return;
   keepingInput(() => {
-    document.getElementById("task-boards").innerHTML = BOARDS_BY_VIEW[state.view].map(board).join("");
+    boards.innerHTML = BOARDS_BY_VIEW[state.view].map(board).join("");
   });
+}
+
+/** Whether the keyboard is free: on an element drawn over, or a button waiting for its answer. */
+function keyboardIsFree() {
+  const held = document.activeElement;
+  return !held || held === document.body || held.disabled;
 }
 
 /**
@@ -162,8 +171,7 @@ export function renderTaskBoards() {
  * and a view without tasks has neither.
  */
 function focusButton(taskId, action) {
-  const held = document.activeElement;
-  if (held && held !== document.body && !held.disabled) return;
+  if (!keyboardIsFree()) return;
   const button = document.querySelector(`[data-task-id="${taskId}"] [data-action="${action}"]`);
   (button ?? document.getElementById("tasks-title"))?.focus();
 }
@@ -345,10 +353,15 @@ function postComment(taskId, form, onSaved) {
     });
     // Sent: a reply's form goes, and the box for a new comment is empty again, wherever drawing
     // the boards meanwhile has put it. What is being written in the other one stays.
-    if (parentId) state.replyingToId = null;
-    else document.querySelector(`[data-task-id="${taskId}"] [data-form="comment"]`)?.reset();
+    const box = `[data-task-id="${taskId}"] [data-form="comment"]`;
+    if (!parentId) document.querySelector(box)?.reset();
+    else if (state.replyingToId === parentId) state.replyingToId = null;
     await loadComments(taskId, onSaved);
     renderTaskBoards();
+    // The button that sent it was drawn over. The keyboard goes back to the comment that was
+    // answered, or to the box for the next comment.
+    const next = parentId ? `[data-comment-id="${parentId}"]` : `${box} textarea`;
+    if (keyboardIsFree()) document.querySelector(`#task-boards ${next}`)?.focus();
   });
 }
 

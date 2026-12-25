@@ -19,17 +19,16 @@ function element(id, caret = {}) {
 }
 
 /**
- * A button without an id, as the task list has them: `own` is its data- attribute, and
+ * A button without an id, as the task list has them: `own` are its data- attributes, and
  * `around` the data- attribute of the task or board it lies in.
  */
 function button(own, around) {
-  const [[name, value]] = Object.entries(own);
   const [[kind, which]] = Object.entries(around);
   const outer = { getAttribute: () => which };
   return {
     ...element(""),
-    getAttributeNames: () => ["type", "class", name],
-    getAttribute: (asked) => (asked === name ? value : null),
+    getAttributeNames: () => ["type", "class", ...Object.keys(own)],
+    getAttribute: (asked) => own[asked] ?? null,
     closest: (selector) => (selector === `[${kind}]` ? outer : selector === "#app" ? {} : null),
   };
 }
@@ -105,9 +104,12 @@ test("when the element is gone after drawing, the keyboard is left alone", () =>
 test("a button without an id is found again by its action within its task or board", () => {
   const inTask = [{ "data-action": "complete" }, { "data-task-id": "7" }];
   const inBoard = [{ "data-action": "toggle-board" }, { "data-board": "done" }];
+  // One of several alike in its task: the button under the third comment of a thread.
+  const inThread = [{ "data-action": "reply", "data-comment-id": "3" }, { "data-task-id": "7" }];
   const addresses = new Map([
     [inTask, `[data-task-id="7"] [data-action="complete"]`],
     [inBoard, `[data-board="done"] [data-action="toggle-board"]`],
+    [inThread, `[data-task-id="7"] [data-action="reply"][data-comment-id="3"]`],
   ]);
   for (const [[own, around], address] of addresses) {
     const fresh = button(own, around);
@@ -121,11 +123,18 @@ test("a button without an id is found again by its action within its task or boa
 
 test("what was typed into a form and not sent is there again after drawing", () => {
   const form = button({ "data-form": "comment" }, { "data-task-id": "7" });
-  const field = (name, value) => ({ ...element(""), form, name, value });
+  const field = (name, value, defaultValue = "") => ({
+    ...element(""),
+    form,
+    name,
+    value,
+    defaultValue,
+  });
   // A dialog's form has no address: what it holds is not looked for.
   const dialog = { ...element(""), getAttributeNames: () => ["class"] };
   dialog.elements = [{ ...element(""), form: dialog, name: "title", value: "不找" }];
-  form.elements = [field("content", "寫到一半"), field("", "")];
+  // A field left as it was drawn is not put back: it may be drawn from newer data.
+  form.elements = [field("content", "寫到一半"), field("", "x"), field("title", "原樣", "原樣")];
   const fresh = field("content", "");
   const asked = [];
   globalThis.document = {
@@ -140,5 +149,5 @@ test("what was typed into a form and not sent is there again after drawing", () 
   keepingInput(() => {});
 
   assert.equal(fresh.value, "寫到一半");
-  assert.equal(asked.length, 1, "only the field with a name and an address");
+  assert.equal(asked.length, 1, "only the field that was changed, with a name and an address");
 });

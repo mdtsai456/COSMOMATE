@@ -15,6 +15,7 @@ const {
   loadSession,
   loadTasks,
   readAllNotifications,
+  recountUnread,
   refreshUnread,
 } = await import("../frontend/js/data.js");
 const { clearSession, closeComments, state } = await import("../frontend/js/state.js");
@@ -37,16 +38,21 @@ test("the app's own wording is in the one font slice the page asks for at once",
   assert.ok(existsSync(new URL(`fonts/${preloaded}`, frontend)));
 
   const held = new Set(lastRule.match(/unicode-range: ([^;]+)/)[1].split(", "));
-  const sources = [
-    read("index.html"),
-    read("app.js"),
-    ...readdirSync(new URL("js/", frontend)).map((name) => read(`js/${name}`)),
+  // A line that is all comment shows nothing, as tools/slice_font.py reads it too.
+  const comment = {
+    py: /^[ \t]*#.*$/gm,
+    js: /^[ \t]*(\/\/|\/\*|\*([ */]|$)).*$/gm,
+    html: /^[ \t]*<!--.*$/gm,
+  };
+  const wording = (path, base) => read(path, base).replace(comment[path.split(".").at(-1)], "");
+  const shown = [
+    wording("index.html"),
+    wording("app.js"),
+    ...readdirSync(new URL("js/", frontend)).map((name) => wording(`js/${name}`)),
     ...readdirSync(backend, { recursive: true })
       .filter((name) => name.endsWith(".py"))
-      .map((name) => read(name, backend)),
-  ];
-  // A line that is all comment shows nothing, as tools/slice_font.py reads it too.
-  const shown = sources.join("\n").replace(/^[ \t]*(#|\/\/|\/?\*|<!--).*$/gm, "");
+      .map((name) => wording(name, backend)),
+  ].join("\n");
   // Latin letters, digits and punctuation are always in it.
   const missing = new Set(
     [...shown].filter(
@@ -203,6 +209,36 @@ test("after everything was marked read, the tasks are owed whatever the count sa
   await refreshUnread();
   assert.deepEqual(there.asked, ["read", "unread-count"]);
 
+  assert.equal(await loadNews(), true);
+  assert.deepEqual(state.tasks, [{ task_id: 7 }]);
+});
+
+test("tasks that come to be owed while a count is on its way stay owed", async () => {
+  const there = server({ count: 0, tasks: [{ task_id: 7 }], holdCount: true });
+  Object.assign(state, { selectedCaseId: 1, unreadCount: 0, tasks: [] });
+
+  // A poll asks for the count. Before the answer, everything is marked read.
+  const poll = loadNews();
+  await readAllNotifications();
+  there.letCountGo();
+  assert.equal(await poll, false, "the count is the same");
+
+  const next = loadNews();
+  there.letCountGo();
+  assert.equal(await next, true);
+  assert.deepEqual(state.tasks, [{ task_id: 7 }]);
+});
+
+test("tasks that could not be loaded after a change here are owed to the next news", async () => {
+  // Deleting a task took a notification with it, and someone else added a task meanwhile.
+  const there = server({ count: 1, tasks: [{ task_id: 7 }] });
+  Object.assign(state, { selectedCaseId: 1, unreadCount: 2, tasks: [] });
+
+  there.down = true;
+  await recountUnread();
+  assert.deepEqual(state.tasks, [], "the page stays as the change left it");
+
+  there.down = false;
   assert.equal(await loadNews(), true);
   assert.deepEqual(state.tasks, [{ task_id: 7 }]);
 });

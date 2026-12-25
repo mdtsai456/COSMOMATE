@@ -74,6 +74,7 @@ document.addEventListener("visibilitychange", () => catchUp(true));
 window.addEventListener("session-end", (e) => {
   clearInterval(pollTimer);
   clearSession();
+  renderDue = false;
   // What a failed action said was about the page that is gone.
   document.getElementById("toast").replaceChildren();
   renderLogin(openDashboard);

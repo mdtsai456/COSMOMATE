@@ -86,7 +86,7 @@ export function renderApp() {
       </div>
       <div id="modal-root"></div>
     `);
-    if (document.getElementById("task-boards")) renderTaskBoards();
+    renderTaskBoards();
   });
   state.appEntered = true;
   bindShell();

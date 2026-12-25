@@ -86,20 +86,29 @@ export async function refreshUnread() {
 let tasksDue = false;
 
 /**
+ * Loads the tasks that are owed. What comes to be owed while they are on their way is owed to
+ * the next load, and so are they if this one fails.
+ */
+async function loadDueTasks() {
+  tasksDue = false;
+  try {
+    await loadTasks();
+  } catch (err) {
+    tasksDue = true;
+    throw err;
+  }
+}
+
+/**
  * Brings what others did meanwhile, and returns whether there was any. When the notifications
  * changed, so did the tasks, and they are loaded again. `afterAbsence` loads them whatever the
  * notifications say. It fails when the tasks could not be loaded.
  */
 export async function loadNews(afterAbsence = false) {
-  tasksDue ||= afterAbsence;
-  const early = tasksDue;
+  const early = tasksDue || afterAbsence;
   // Tasks already known to be due do not wait for the count: both are asked for at once.
-  const [changed] = await Promise.all([refreshUnread(), early && loadTasks()]);
-  if (changed && !early) {
-    tasksDue = true;
-    await loadTasks();
-  }
-  tasksDue = false;
+  const [changed] = await Promise.all([refreshUnread(), early && loadDueTasks()]);
+  if (changed && !early) await loadDueTasks();
   return early || changed;
 }
 
@@ -115,8 +124,8 @@ export async function readAllNotifications() {
 /**
  * Counts the notifications again after a change here took some away with it. The count also
  * changes when someone else did something, so the tasks are then loaded again. If that fails,
- * the page stays as the change left it.
+ * the page stays as the change left it, and the tasks are owed to the next `loadNews`.
  */
 export async function recountUnread() {
-  if (await refreshUnread()) await loadTasks().catch(() => {});
+  if (await refreshUnread()) await loadDueTasks().catch(() => {});
 }

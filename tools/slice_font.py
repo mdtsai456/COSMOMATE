@@ -42,15 +42,23 @@ HEADER = "/* Written by tools/slice_font.py. One regular weight serves every wei
 # Where two slices hold a character, a browser takes the one listed last.
 INTERFACE = "\n/* The app's own wording. Listed last, so it is used before the slices above. */\n\n"
 SLICE = re.compile(r"swei-gothic-\w+\.woff2")
-# A line that is all comment, in Python, JavaScript or HTML. A comment after code on its line,
-# and a docstring, still count as wording. frontend-tests/loading.test.mjs reads the same way.
-COMMENT = re.compile(r"^[ \t]*(#|//|/?\*|<!--).*$", re.MULTILINE)
+# A line that is all comment, by the kind of file. A comment after code on its line, and a
+# docstring, still count as wording. frontend-tests/loading.test.mjs reads the same way.
+COMMENT = {
+    ".py": re.compile(r"^[ \t]*#.*$", re.MULTILINE),
+    ".js": re.compile(r"^[ \t]*(//|/\*|\*([ */]|$)).*$", re.MULTILINE),
+    ".html": re.compile(r"^[ \t]*<!--.*$", re.MULTILINE),
+}
 
 
 def unicode_ranges() -> list[str]:
     request = urllib.request.Request(GROUPS_URL, headers={"User-Agent": BROWSER})
     with urllib.request.urlopen(request) as response:
-        return re.findall(r"unicode-range: ([^;}]+)", response.read().decode())
+        groups = re.findall(r"unicode-range: ([^;}]+)", response.read().decode())
+    if not groups:
+        # Going on would leave the interface's slice as the only one.
+        raise SystemExit(f"{GROUPS_URL} names no groups. Nothing was changed.")
+    return groups
 
 
 def codepoints(unicode_range: str) -> set[int]:
@@ -64,7 +72,7 @@ def codepoints(unicode_range: str) -> set[int]:
 def interface_range() -> str:
     """Whatever the app's own files can show: its wording, the server's messages, the demo data."""
     files = [PAGE, FRONTEND / "app.js", *FRONTEND.glob("js/*.js"), *BACKEND.rglob("*.py")]
-    sources = (COMMENT.sub("", file.read_text(encoding="utf-8")) for file in files)
+    sources = (COMMENT[file.suffix].sub("", file.read_text(encoding="utf-8")) for file in files)
     written = {ord(char) for source in sources for char in source}
     shown = {code for code in written if code > 0x7E} | set(range(0x20, 0x7F))
     return ", ".join(f"U+{code:x}" for code in sorted(shown))

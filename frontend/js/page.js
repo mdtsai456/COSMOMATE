@@ -3,8 +3,8 @@ const PAGES = ["intro", "login", "app"];
 const marked = (element, name) => `[${name}="${element.getAttribute(name)}"]`;
 
 /**
- * What names an element: its id, its name within its form, or its data- attribute within its
- * task or board.
+ * What names an element: its id, its name within its form, or its data- attributes within its
+ * task or board. It takes all of them to tell the buttons under the comments of a thread apart.
  */
 function addressOf(element) {
   if (!element?.closest("#app")) return "";
@@ -13,19 +13,23 @@ function addressOf(element) {
     const form = addressOf(element.form);
     return form && `${form} [name="${element.name}"]`;
   }
-  const own = element.getAttributeNames().find((name) => name.startsWith("data-"));
-  if (!own) return "";
+  const own = element.getAttributeNames().filter((name) => name.startsWith("data-"));
+  if (!own.length) return "";
   const task = element.closest("[data-task-id]");
   const board = element.closest("[data-board]");
   const within = task ? marked(task, "data-task-id") : board ? marked(board, "data-board") : "";
-  return `${within} ${marked(element, own)}`;
+  return `${within} ${own.map((name) => marked(element, name)).join("")}`;
 }
 
-/** What the fields of the page's forms hold, for each field that has an address. */
+/**
+ * What the user changed in the fields of the page's forms, for each field that has an address.
+ * A field left as it was drawn is drawn again from what is known now.
+ */
 function typed() {
   const forms = [...document.querySelectorAll("#app form")];
-  const fields = forms.flatMap((form) => [...form.elements]).filter((field) => field.name);
-  return fields.map((field) => [addressOf(field), field.value]).filter(([address]) => address);
+  const fields = forms.flatMap((form) => [...form.elements]);
+  const changed = fields.filter((field) => field.name && field.value !== field.defaultValue);
+  return changed.map((field) => [addressOf(field), field.value]).filter(([address]) => address);
 }
 
 /**
