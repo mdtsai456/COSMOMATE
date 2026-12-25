@@ -1,5 +1,5 @@
 import { api, setError, submitOnce } from "./api.js";
-import { loadCases, refreshUnread } from "./data.js";
+import { changeTasks, loadCases, recountUnread } from "./data.js";
 import { todayKey } from "./dates.js";
 import { escapeHtml } from "./html.js";
 import { enterOverlay } from "./place.js";
@@ -55,8 +55,8 @@ export function openClearHistory(onSaved) {
     run: async () => {
       await api(`/cases/${state.selectedCaseId}/tasks`, { method: "DELETE" });
       closeComments();
-      state.tasks = [];
-      await refreshUnread(); // The tasks' notifications went with them.
+      changeTasks(() => []);
+      await recountUnread();
       onSaved();
     },
   });
@@ -200,8 +200,10 @@ export function openAssign(label, onSaved) {
             : null,
         },
       });
-      // Like every list of tasks, the new ones come newest first.
-      state.tasks = [...assigned.tasks, ...state.tasks];
+      // Like every list of tasks, the new ones come newest first. A list that arrived while
+      // the answer was on its way may hold them already.
+      const added = new Set(assigned.tasks.map((t) => t.task_id));
+      changeTasks((tasks) => [...assigned.tasks, ...tasks.filter((t) => !added.has(t.task_id))]);
       onSaved(assigned.tasks.at(-1));
     });
   });

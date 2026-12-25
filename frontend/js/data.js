@@ -16,16 +16,31 @@ export async function loadCases(selected = state.selectedCaseId) {
   await loadTasks();
 }
 
+/** How many changes were made here to the tasks. */
+let changes = 0;
+
+/**
+ * Makes a change to the tasks that the server has already made, from its answer.
+ * A list that was asked for before the change may lack it, so `loadTasks` asks for it again.
+ */
+export function changeTasks(change) {
+  changes += 1;
+  state.tasks = change(state.tasks);
+}
+
 /** Tasks and moods of the selected case. An answer for a case the user has left is dropped. */
 export async function loadTasks() {
   const caseId = state.selectedCaseId;
+  const asked = changes;
   const [tasks, moods] = caseId
     ? await Promise.all([
         api(`/cases/${caseId}/tasks`),
         api(`/cases/${caseId}/moods`).catch(() => []),
       ])
     : [[], []];
-  if (caseId === state.selectedCaseId) Object.assign(state, { tasks, moods });
+  if (caseId !== state.selectedCaseId) return;
+  if (asked !== changes) return loadTasks();
+  Object.assign(state, { tasks, moods });
 }
 
 /**
@@ -41,4 +56,13 @@ export async function refreshUnread() {
   } catch {
     return false; // Keep the last known count until the next poll.
   }
+}
+
+/**
+ * Counts the notifications again after a change here took some away with it. The count also
+ * changes when someone else did something, so the tasks are then loaded again. If that fails,
+ * the page stays as the change left it.
+ */
+export async function recountUnread() {
+  if (await refreshUnread()) await loadTasks().catch(() => {});
 }

@@ -6,7 +6,7 @@ import { test } from "node:test";
 
 globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 
-const { loadTasks, refreshUnread } = await import("../frontend/js/data.js");
+const { changeTasks, loadTasks, refreshUnread } = await import("../frontend/js/data.js");
 const { state } = await import("../frontend/js/state.js");
 
 const frontend = new URL("../frontend/", import.meta.url);
@@ -64,6 +64,30 @@ test("tasks that arrive after the user moved to another case are dropped", async
   await first;
 
   assert.deepEqual(state.tasks, [{ task_id: 20 }]);
+});
+
+test("a task list asked for before a change made here is asked for again", async () => {
+  const lists = [[{ task_id: 1, done: false }], [{ task_id: 1, done: true }]];
+  const answers = [];
+  globalThis.fetch = (path) =>
+    new Promise((resolve) => {
+      const body = path.endsWith("/tasks") ? lists.shift() : [];
+      answers.push(() => resolve(new Response(JSON.stringify(body))));
+    });
+
+  state.selectedCaseId = 1;
+  state.tasks = [{ task_id: 1, done: false }];
+  const loading = loadTasks();
+  changeTasks((tasks) => tasks.map((t) => ({ ...t, done: true })));
+  // The first answer was read before the change. Answering it brings the second request.
+  answers.splice(0).forEach((answer) => answer());
+  await new Promise((resolve) => setTimeout(resolve));
+  assert.deepEqual(state.tasks, [{ task_id: 1, done: true }], "the old list is not shown");
+  answers.splice(0).forEach((answer) => answer());
+  await loading;
+
+  assert.deepEqual(state.tasks, [{ task_id: 1, done: true }]);
+  assert.equal(lists.length, 0, "the list was asked for twice");
 });
 
 test("a notification that was taken back is news, like one that arrived", async () => {

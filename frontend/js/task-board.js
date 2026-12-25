@@ -1,6 +1,6 @@
 import { api, setError, submitOnce } from "./api.js";
 import { commentPanel } from "./comments.js";
-import { refreshUnread } from "./data.js";
+import { changeTasks, recountUnread } from "./data.js";
 import { deadlineInputValue, deadlineOrder, dueLabel } from "./dates.js";
 import { escapeHtml } from "./html.js";
 import { confirmDelete } from "./modals.js";
@@ -156,10 +156,16 @@ export function renderTaskBoards() {
   });
 }
 
-/** Gives the keyboard to a task's button, or to the heading over the tasks when it is not there. */
+/**
+ * Gives the keyboard to a task's button, or to the heading over the tasks when it is not there.
+ * It stays where it is when the user took it somewhere else while a request was on its way,
+ * and a view without tasks has neither.
+ */
 function focusButton(taskId, action) {
+  const held = document.activeElement;
+  if (held && held !== document.body && !held.disabled) return;
   const button = document.querySelector(`[data-task-id="${taskId}"] [data-action="${action}"]`);
-  (button ?? document.getElementById("tasks-title")).focus();
+  (button ?? document.getElementById("tasks-title"))?.focus();
 }
 
 /** The task whose button takes the keyboard when this one's goes away: the one below, or else above. */
@@ -203,7 +209,7 @@ export function revealTask(taskId) {
  * what was known of it. `onSaved` renders the whole page, whose numbers changed too.
  */
 function keep(task, onSaved) {
-  state.tasks = state.tasks.map((t) => (t.task_id === task.task_id ? task : t));
+  changeTasks((tasks) => tasks.map((t) => (t.task_id === task.task_id ? task : t)));
   onSaved();
 }
 
@@ -233,8 +239,8 @@ const ACTIONS = {
       action: "刪除任務",
       run: async () => {
         await api(`/tasks/${taskId}`, { method: "DELETE" });
-        state.tasks = state.tasks.filter((t) => t.task_id !== taskId);
-        await refreshUnread(); // The task's notifications went with it.
+        changeTasks((tasks) => tasks.filter((t) => t.task_id !== taskId));
+        await recountUnread();
         onSaved();
         focusButton(next, "delete");
       },
@@ -269,9 +275,10 @@ async function loadComments(taskId) {
   state.comments = await api(`/tasks/${taskId}/comments`);
   state.commentTaskId = taskId;
   state.replyingToId = null;
-  const task = state.tasks.find((t) => t.task_id === taskId);
-  task.comment_count = state.comments.reduce((n, c) => n + 1 + c.replies.length, 0);
-  task.unread_comment_count = 0;
+  const comment_count = state.comments.reduce((n, c) => n + 1 + c.replies.length, 0);
+  changeTasks((tasks) =>
+    tasks.map((t) => (t.task_id === taskId ? { ...t, comment_count, unread_comment_count: 0 } : t))
+  );
 }
 
 async function toggleComments(taskId) {
@@ -326,6 +333,12 @@ export function bindTaskBoards(onSaved) {
   boards.addEventListener("click", (e) => {
     const element = e.target.closest("[data-action]");
     if (element) ACTIONS[element.dataset.action](taskIdOf(element), element, onSaved);
+  });
+
+  // Enter held down presses a button once. Without this, holding it on 完成 would go on to
+  // finish the next task, which the keyboard moves to, and the one after it.
+  boards.addEventListener("keydown", (e) => {
+    if (e.repeat && e.key === "Enter" && e.target.closest("button")) e.preventDefault();
   });
 
   boards.addEventListener("submit", (e) => {

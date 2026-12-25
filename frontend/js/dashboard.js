@@ -314,7 +314,7 @@ function bindShell() {
     openClearHistory(() => {
       renderApp();
       // The button went with the tasks, so the keyboard goes to the heading it stood beside.
-      document.getElementById("tasks-title").focus();
+      document.getElementById("tasks-title")?.focus();
     })
   );
   on("cal-prev", "click", rerender(() => moveMonth(-1)));
