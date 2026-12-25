@@ -1,6 +1,6 @@
 import { api, setError, submitOnce } from "./api.js";
 import { commentPanel } from "./comments.js";
-import { changeTasks, recountUnread } from "./data.js";
+import { changeTasks, loadTasks, recountUnread } from "./data.js";
 import { deadlineInputValue, deadlineOrder, dueLabel } from "./dates.js";
 import { escapeHtml } from "./html.js";
 import { confirmDelete } from "./modals.js";
@@ -213,6 +213,25 @@ function keep(task, onSaved) {
   onSaved();
 }
 
+/** The server's answers when a task is gone, or is no longer in the state the page shows. */
+const BEHIND = [404, 409];
+
+/**
+ * Asks the server about a task. Others change tasks without this page hearing of it, and the
+ * server then refuses what the page asks: the tasks are loaded again, and `onSaved` draws them.
+ */
+async function ask(onSaved, path, options) {
+  try {
+    return await api(path, options);
+  } catch (err) {
+    if (BEHIND.includes(err.status)) {
+      await loadTasks().catch(() => {});
+      onSaved();
+    }
+    throw err;
+  }
+}
+
 /** What each button in the boards does, by its data-action. */
 const ACTIONS = {
   "toggle-board": (_taskId, element) => toggleBoard(element),
@@ -221,11 +240,11 @@ const ACTIONS = {
   complete: (taskId, button, onSaved) => {
     const next = neighbour(button);
     submitOnce(button, async () => {
-      const done = await api(`/tasks/${taskId}/complete`, { method: "POST" });
+      const done = await ask(onSaved, `/tasks/${taskId}/complete`, { method: "POST" });
       keep(done, onSaved);
       focusButton(next, "complete");
       offerUndo(`已完成「${done.title}」`, async () => {
-        keep(await api(`/tasks/${taskId}/complete`, { method: "DELETE" }), onSaved);
+        keep(await ask(onSaved, `/tasks/${taskId}/complete`, { method: "DELETE" }), onSaved);
         focusButton(taskId, "complete");
       });
     });
@@ -238,7 +257,7 @@ const ACTIONS = {
       body: `「${title}」和它的留言會一併刪除，無法復原。`,
       action: "刪除任務",
       run: async () => {
-        await api(`/tasks/${taskId}`, { method: "DELETE" });
+        await ask(onSaved, `/tasks/${taskId}`, { method: "DELETE" });
         changeTasks((tasks) => tasks.filter((t) => t.task_id !== taskId));
         await recountUnread();
         onSaved();
@@ -271,8 +290,8 @@ const ACTIONS = {
 };
 
 /** Opens a task's thread. Reading it marks it read, and shows how many comments there are now. */
-async function loadComments(taskId) {
-  state.comments = await api(`/tasks/${taskId}/comments`);
+async function loadComments(taskId, onSaved) {
+  state.comments = await ask(onSaved, `/tasks/${taskId}/comments`);
   state.commentTaskId = taskId;
   state.replyingToId = null;
   const comment_count = state.comments.reduce((n, c) => n + 1 + c.replies.length, 0);
@@ -281,7 +300,7 @@ async function loadComments(taskId) {
   );
 }
 
-async function toggleComments(taskId) {
+async function toggleComments(taskId, _button, onSaved) {
   if (state.commentTaskId === taskId) {
     closeComments();
     renderTaskBoards();
@@ -289,7 +308,7 @@ async function toggleComments(taskId) {
   }
   setError("");
   try {
-    await loadComments(taskId);
+    await loadComments(taskId, onSaved);
     renderTaskBoards();
   } catch (err) {
     setError(err.message);
@@ -304,7 +323,7 @@ function saveEdit(taskId, form, onSaved) {
     if (deadline.value !== deadline.defaultValue) {
       body.deadline = deadline.value.replace("T", " ") || null;
     }
-    const edited = await api(`/tasks/${taskId}`, { method: "PATCH", body });
+    const edited = await ask(onSaved, `/tasks/${taskId}`, { method: "PATCH", body });
     state.editingTaskId = null;
     keep(edited, onSaved);
     focusButton(taskId, "edit");
@@ -312,15 +331,15 @@ function saveEdit(taskId, form, onSaved) {
 }
 
 /** The thread stays open, now with the new comment in it. */
-function postComment(taskId, form) {
+function postComment(taskId, form, onSaved) {
   const content = form.elements.content.value.trim();
   if (!content) return;
   submitOnce(form.querySelector("[type=submit]"), async () => {
-    await api(`/tasks/${taskId}/comments`, {
+    await ask(onSaved, `/tasks/${taskId}/comments`, {
       method: "POST",
       body: { content, parent_comment_id: Number(form.dataset.parentId) || null },
     });
-    await loadComments(taskId);
+    await loadComments(taskId, onSaved);
     renderTaskBoards();
   });
 }

@@ -24,7 +24,10 @@ export async function api(path, { method = "GET", body } = {}) {
   }
   if (resp.status === 204) return null;
   const data = await resp.json().catch(() => null);
-  if (!resp.ok) throw new Error(errorMessage(data?.detail, resp.status));
+  if (!resp.ok) {
+    const refusal = new Error(errorMessage(data?.detail, resp.status));
+    throw Object.assign(refusal, { status: resp.status });
+  }
   return data;
 }
 

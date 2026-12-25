@@ -6,6 +6,7 @@ import { test } from "node:test";
 
 globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 
+const { api } = await import("../frontend/js/api.js");
 const { changeMoods, changeTasks, loadNews, loadTasks, refreshUnread } = await import(
   "../frontend/js/data.js"
 );
@@ -182,4 +183,14 @@ test("tasks that could not be loaded are asked for again the next time", async (
   there.asked.length = 0;
   assert.equal(await loadNews(), false);
   assert.deepEqual(there.asked, ["unread-count"], "nothing is owed any more");
+});
+
+test("a refusal carries the server's status with its words", async () => {
+  globalThis.fetch = async () =>
+    new Response(JSON.stringify({ detail: "找不到這個任務" }), { status: 404 });
+
+  await assert.rejects(api("/tasks/7/complete", { method: "POST" }), {
+    message: "找不到這個任務",
+    status: 404,
+  });
 });

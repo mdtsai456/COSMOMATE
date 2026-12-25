@@ -200,6 +200,8 @@ export function openAssign(label, onSaved) {
             : null,
         },
       });
+      // The answer may arrive after Back took the user to another case, whose tasks these are not.
+      if (assigned.case_id !== state.selectedCaseId) return;
       // Like every list of tasks, the new ones come newest first. A list that arrived while
       // the answer was on its way may hold them already.
       const added = new Set(assigned.tasks.map((t) => t.task_id));
