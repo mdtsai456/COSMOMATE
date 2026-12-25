@@ -88,6 +88,9 @@ def cut(font: Path, unicode_range: str) -> str:
     subsetter = Subsetter(options)
     subsetter.populate(unicodes=wanted)
     subsetter.subset(piece)
+    # The options name the format for fontTools' own command, which is not what runs here.
+    # The font is told itself, or it is written as it was read: not compressed.
+    piece.flavor = "woff2"
     target = font.with_name("slice.woff2")
     piece.save(target)
 

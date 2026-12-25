@@ -33,6 +33,15 @@ test("the page announces every module, so none waits to be discovered", () => {
   assert.deepEqual(announced, readdirSync(new URL("js/", frontend)).sort());
 });
 
+test("every font slice is compressed, as its name says", () => {
+  const fonts = new URL("fonts/", frontend);
+  const slices = readdirSync(fonts).filter((name) => name.endsWith(".woff2"));
+  const kind = (name) => readFileSync(new URL(name, fonts)).subarray(0, 4).toString("latin1");
+
+  assert.ok(slices.length > 100);
+  assert.deepEqual(slices.filter((name) => kind(name) !== "wOF2"), []);
+});
+
 test("the app's own wording is in the one font slice the page asks for at once", () => {
   const [, preloaded] = read("index.html").match(/rel="preload" href="\/fonts\/([^"]+)"/);
   const styles = read("fonts/swei-gothic.css");
