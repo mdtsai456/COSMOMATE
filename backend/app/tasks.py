@@ -1,9 +1,19 @@
-"""Reading tasks as the API returns them."""
+"""Reading tasks as the API returns them, and when the sessions of a repeating one are due."""
 
 from __future__ import annotations
 
 import sqlite3
+from datetime import date, timedelta
 from typing import Any, Literal
+
+
+def expand_recurring_dates[Day: date](start: Day, times_per_week: int, weeks: int) -> list[Day]:
+    """Sessions spread evenly over each week."""
+    return [
+        start + timedelta(days=week * 7 + session * 7 // times_per_week)
+        for week in range(weeks)
+        for session in range(times_per_week)
+    ]
 
 
 def fetch_tasks(

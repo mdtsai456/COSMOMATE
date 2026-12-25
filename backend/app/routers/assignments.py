@@ -1,13 +1,13 @@
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import datetime
 
 from fastapi import APIRouter, HTTPException, status
 
 from app import taiwan
 from app.access import require_case, require_role
-from app.cases import record_change
 from app.auth import CurrentUser
+from app.cases import record_change
 from app.db import Database
 from app.notifications import notify_case
 from app.schemas import (
@@ -17,18 +17,9 @@ from app.schemas import (
     RecurringPlanIn,
     TaskItemIn,
 )
-from app.tasks import fetch_tasks
+from app.tasks import expand_recurring_dates, fetch_tasks
 
 router = APIRouter(prefix="/cases", tags=["assignments"])
-
-
-def expand_recurring_dates[Day: date](start: Day, times_per_week: int, weeks: int) -> list[Day]:
-    """Sessions spread evenly over each week."""
-    return [
-        start + timedelta(days=week * 7 + session * 7 // times_per_week)
-        for week in range(weeks)
-        for session in range(times_per_week)
-    ]
 
 
 def expand_recurring_task(template: TaskItemIn, plan: RecurringPlanIn) -> list[TaskItemIn]:

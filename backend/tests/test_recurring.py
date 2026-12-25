@@ -6,8 +6,9 @@ import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
 
-from app.routers.assignments import expand_recurring_dates, expand_recurring_task
+from app.routers.assignments import expand_recurring_task
 from app.schemas import RecurringPlanIn, TaskItemIn
+from app.tasks import expand_recurring_dates
 from tests.conftest import auth_header, login, primary_case_id
 
 

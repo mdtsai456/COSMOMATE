@@ -26,8 +26,18 @@ def require_case(conn: sqlite3.Connection, case_id: int, user: dict[str, Any]) -
 
 
 def require_task(conn: sqlite3.Connection, task_id: int, user: dict[str, Any]) -> sqlite3.Row:
-    """The task with its case, or 404 for anyone outside that case."""
-    task = conn.execute("SELECT * FROM v_task_details WHERE task_id = ?", (task_id,)).fetchone()
+    """The task and who is in its case, or 404 for anyone outside that case."""
+    task = conn.execute(
+        """
+        SELECT t.task_id, t.assignment_id, t.completed_at, ta.assigned_by,
+               c.case_id, c.student_id, c.parent_id, c.expert_id
+        FROM tasks t
+        JOIN task_assignments ta ON ta.assignment_id = t.assignment_id
+        JOIN cases c ON c.case_id = ta.case_id
+        WHERE t.task_id = ?
+        """,
+        (task_id,),
+    ).fetchone()
     if task is None or not _is_member(task, user):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "找不到這個任務")
     return task

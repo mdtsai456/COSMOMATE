@@ -171,7 +171,7 @@ async function bringNews() {
 // The tests say when a case has been on its way for long. The clock is one for all of them: the
 // page keeps the timer of a message it showed, and stopping that on a clock set up anew would
 // stop another.
-mock.timers.enable({ apis: ["setTimeout", "Date"], now: new Date(2026, 1, 2, 12) });
+mock.timers.enable({ apis: ["setTimeout", "Date"], now: new Date("2026-02-02T12:00+08:00") });
 beforeEach(() => mock.timers.runAll());
 
 test("a case that comes is shown in the view that was asked for", async () => {
@@ -494,6 +494,54 @@ const task = (task_id, deadline, more) => ({
   ...more,
 });
 
+test("a comment's notification opens the thread, and draws nothing for a case left meanwhile", async () => {
+  const COMMENTS = "/tasks/9/comments";
+  const row = { classList: { add() {} }, scrollIntoView() {} };
+  const { querySelector } = document;
+  document.querySelector = (asked) => (asked.includes("data-task-id") ? row : querySelector(asked));
+  const openComment = () => {
+    const dataset = { notifId: "5", caseId: "2", task: "9", type: "task_commented" };
+    there.panel.bound.click({ target: { closest: () => ({ dataset }) } });
+  };
+  /** The server, with an unread comment on the task of case 2. */
+  const serverWithComment = (...held) => {
+    const answers = server(...held);
+    const { fetch } = globalThis;
+    const tasks = JSON.stringify([{ ...task(9, null), unread_comment_count: 1 }]);
+    globalThis.fetch = (path) =>
+      path === "/cases/2/tasks" ? Promise.resolve(new Response(tasks)) : fetch(path);
+    return answers;
+  };
+
+  lookAt("open");
+  serverWithComment();
+  openComment();
+  await settled();
+  assert.equal(state.commentTaskId, 9);
+
+  lookAt("open");
+  const { letGo } = serverWithComment(COMMENTS, TASKS_OF_1);
+  openComment();
+  await settled();
+  choose(1);
+  const { drawn } = there;
+  await letGo(COMMENTS);
+  assert.equal(there.drawn, drawn, "the tasks of case 1 are still on their way");
+  await letGo(TASKS_OF_1);
+  assert.deepEqual(shown(), { view: "open", caseId: 1 });
+
+  // Left before its tasks came: the page still has them from before, and opens nothing.
+  lookAt("open");
+  state.tasks = [task(9, null)];
+  const slow = serverWithComment(READ, TASKS_OF_1);
+  openComment();
+  choose(1);
+  await slow.letGo(READ);
+  assert.equal(slow.asked.includes(COMMENTS), false);
+  await slow.letGo(TASKS_OF_1);
+  document.querySelector = querySelector;
+});
+
 test("open tasks are sorted by when they are due", () => {
   lookAt("open");
   const finished = { is_done: 1, completed_at: "2026-02-01 00:00:00" };
@@ -502,22 +550,33 @@ test("open tasks are sorted by when they are due", () => {
   renderApp();
 
   const boards = [...there.html.matchAll(/data-board="(\w+)"/g)].map(([, name]) => name);
-  assert.deepEqual([...new Set(boards)], ["overdue", "today", "undated", "later", "done"]);
+  assert.deepEqual([...new Set(boards)], ["today", "overdue", "undated", "later", "done"]);
+});
+
+test("a long list of overdue tasks starts closed, and a short one open", () => {
+  lookAt("open");
+  const overdue = (count) => {
+    state.tasks = Array.from({ length: count }, (_, i) => task(i + 1, "2000-01-01 18:00"));
+    renderApp();
+    return /data-board="overdue"[^]*?aria-expanded="(\w+)"/.exec(there.html)[1];
+  };
+  assert.equal(overdue(3), "true");
+  assert.equal(overdue(4), "false");
 });
 
 test("the page is out of date once a deadline or midnight has passed", () => {
-  mock.timers.setTime(new Date(2026, 1, 3, 17, 59).getTime());
+  mock.timers.setTime(new Date("2026-02-03T17:59+08:00").getTime());
   lookAt("open");
   state.tasks = [task(1, "2026-02-03 18:00")];
   renderApp();
   assert.equal(isOutdated(), false);
 
-  mock.timers.setTime(new Date(2026, 1, 3, 18, 1).getTime());
+  mock.timers.setTime(new Date("2026-02-03T18:01+08:00").getTime());
   assert.equal(isOutdated(), true);
   renderApp();
   assert.equal(isOutdated(), false);
 
-  mock.timers.setTime(new Date(2026, 1, 4, 0, 1).getTime());
+  mock.timers.setTime(new Date("2026-02-04T00:01+08:00").getTime());
   assert.equal(isOutdated(), true);
 });
 

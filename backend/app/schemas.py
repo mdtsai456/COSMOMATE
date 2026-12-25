@@ -68,7 +68,6 @@ class CaseOut(BaseModel):
     revision: int
     removed_done_count: int
     created_at: str
-    updated_at: str
 
 
 class CaseCreateRequest(BaseModel):
@@ -149,7 +148,7 @@ class CommentOut(BaseModel):
     replies: list["CommentOut"] = Field(default_factory=list)
 
 
-NotificationType = Literal["task_assigned", "task_completed"]
+NotificationType = Literal["task_assigned", "task_completed", "task_commented"]
 
 
 class NotificationOut(BaseModel):

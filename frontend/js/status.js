@@ -94,13 +94,13 @@ function taskBars(days) {
   const barW = slot - (days.length > 20 ? 2 : 6);
   const xAt = (i) => CHART.left + (i + 0.5) * slot;
   const yAt = (rate) => CHART.top + (1 - rate) * PLOT_H;
-  const bars = days.map((d, i) =>
-    d.pct == null
-      ? ""
-      : `<rect x="${xAt(i) - barW / 2}" y="${yAt(d.pct)}" width="${barW}" height="${
-          d.pct * PLOT_H
-        }" rx="4" fill="#11365c"><title>${shortDay(d.key)}：${percent(d.pct)}</title></rect>`
-  );
+  const bars = days.map((d, i) => {
+    if (d.pct == null) return "";
+    // A day on which nothing was done keeps a line, which a day without tasks has not.
+    const height = Math.max(d.pct * PLOT_H, 3);
+    return `<rect x="${xAt(i) - barW / 2}" y="${yAt(0) - height}" width="${barW}" height="${height}"
+      rx="${Math.min(4, height / 2)}" fill="#11365c"><title>${shortDay(d.key)}：${percent(d.pct)}</title></rect>`;
+  });
   return chart({
     label: "任務完成度",
     ticks: [0, 0.25, 0.5, 0.75, 1].map((rate) => ({ y: yAt(rate), text: percent(rate) })),

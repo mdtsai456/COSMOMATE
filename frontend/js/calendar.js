@@ -1,11 +1,8 @@
-import { dateKey, deadlineKey, todayKey, WEEKDAYS } from "./dates.js";
+import { dateKey, deadlineKey, fromKey, todayKey, WEEKDAYS } from "./dates.js";
 import { state } from "./state.js";
 
 /** The month shown, as its first day. */
-function shownMonth() {
-  const now = new Date();
-  return state.calendarMonth ?? new Date(now.getFullYear(), now.getMonth(), 1);
-}
+const shownMonth = () => state.calendarMonth ?? fromKey(`${todayKey().slice(0, 7)}-01`);
 
 export function moveMonth(step) {
   const month = shownMonth();

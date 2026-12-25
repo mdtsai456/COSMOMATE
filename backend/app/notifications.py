@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import sqlite3
-from typing import Literal
+
+from app.schemas import NotificationType
 
 
 def notify_case(
     conn: sqlite3.Connection,
-    kind: Literal["task_assigned", "task_completed"],
+    kind: NotificationType,
     case: sqlite3.Row,
     task_id: int,
     actor_id: int,
@@ -24,6 +25,20 @@ def notify_case(
             if member != actor_id
         ],
     )
+
+
+def notify_comment(
+    conn: sqlite3.Connection, task: sqlite3.Row, task_id: int, actor_id: int
+) -> None:
+    """Each member hears of a task's comments once: the newest takes the place of the one before."""
+    conn.execute(
+        """
+        DELETE FROM notifications
+        WHERE task_id = ? AND type = 'task_commented' AND user_id != ?
+        """,
+        (task_id, actor_id),
+    )
+    notify_case(conn, "task_commented", task, task_id, actor_id)
 
 
 def hand_on_assignment_news(conn: sqlite3.Connection, task: sqlite3.Row) -> None:

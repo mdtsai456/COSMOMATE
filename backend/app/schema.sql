@@ -55,7 +55,6 @@ CREATE TABLE IF NOT EXISTS cases (
     removed_done_count INTEGER NOT NULL DEFAULT 0,
 
     created_at     TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at     TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     FOREIGN KEY (student_id)
         REFERENCES users(user_id)
@@ -155,14 +154,15 @@ CREATE TABLE IF NOT EXISTS tasks (
 );
 
 -- =========================================================
--- 5. Notifications（指派／完成提醒）
+-- 5. Notifications（指派／完成／留言提醒）
 -- 一次派發只發一則，掛在其中最先要做的 Task 上。
+-- 一個 Task 的留言，每人最多一則，說的是最新的那一筆；讀了留言就算已讀。
 -- =========================================================
 CREATE TABLE IF NOT EXISTS notifications (
     notification_id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id         INTEGER NOT NULL,
     type            TEXT NOT NULL
-                    CHECK (type IN ('task_assigned', 'task_completed')),
+                    CHECK (type IN ('task_assigned', 'task_completed', 'task_commented')),
     task_id         INTEGER NOT NULL,
     case_id         INTEGER NOT NULL,
     actor_id        INTEGER NOT NULL,
@@ -311,8 +311,7 @@ SELECT
     c.expert_id,
     e.display_name AS expert_name,
 
-    c.created_at,
-    c.updated_at
+    c.created_at
 FROM cases c
 JOIN users s
     ON s.user_id = c.student_id
@@ -320,51 +319,3 @@ JOIN users p
     ON p.user_id = c.parent_id
 JOIN users e
     ON e.user_id = c.expert_id;
-
--- =========================================================
--- 9. View：Task 完整資訊
--- =========================================================
-CREATE VIEW IF NOT EXISTS v_task_details AS
-SELECT
-    t.task_id,
-    ta.assignment_id,
-    ta.case_id,
-
-    c.case_name,
-
-    c.student_id,
-    s.display_name AS student_name,
-
-    c.parent_id,
-    p.display_name AS parent_name,
-
-    c.expert_id,
-    e.display_name AS expert_name,
-
-    t.title,
-    t.content,
-    t.deadline,
-
-    t.is_done,
-    t.completed_at,
-
-    ta.assigned_by,
-    a.display_name AS assigned_by_name,
-    a.role AS assigned_by_role,
-
-    ta.created_at AS assigned_at,
-    t.created_at,
-    t.updated_at
-FROM tasks t
-JOIN task_assignments ta
-    ON ta.assignment_id = t.assignment_id
-JOIN cases c
-    ON c.case_id = ta.case_id
-JOIN users s
-    ON s.user_id = c.student_id
-JOIN users p
-    ON p.user_id = c.parent_id
-JOIN users e
-    ON e.user_id = c.expert_id
-JOIN users a
-    ON a.user_id = ta.assigned_by;

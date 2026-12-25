@@ -13,9 +13,8 @@ const signedOut = () => ({
   tasksCaseId: null,
   /** The revision of that case the tasks and the moods are at least as new as. */
   tasksRevision: null,
-  moodPick: null,
-  moodNote: "",
-  moodDraftKey: null,
+  /** The mood of a day as the student changed it and has not saved it, or null. */
+  moodDraft: null,
   view: "open",
   /** The task whose thread was asked for last. It is open once its comments have arrived. */
   commentWantedId: null,

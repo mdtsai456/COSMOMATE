@@ -2,7 +2,7 @@
 
 import { setError } from "./js/api.js";
 import { canShow, isBusy, isOutdated, paintUnreadBadge, renderApp } from "./js/dashboard.js";
-import { loadNews, loadSession } from "./js/data.js";
+import { loadNews, loadSession, refreshThread } from "./js/data.js";
 import { renderIntro } from "./js/intro.js";
 import { renderLogin } from "./js/login.js";
 import { showPage } from "./js/page.js";
@@ -65,8 +65,11 @@ async function catchUp() {
   if (document.hidden || !user) return;
   // What fails to arrive is asked for again the next time.
   const arrived = await loadNews().catch(() => false);
+  // New comments stay unread while something is being filled in: they could not be shown yet.
+  const mayRead = state.user === user && !isBusy();
+  const read = mayRead && (await refreshThread().catch(() => false));
   // The answer is for whoever asked. Someone else may be signed in by now.
-  if (state.user === user) showNews(arrived);
+  if (state.user === user) showNews(arrived || read);
 }
 
 /** A tab that was in the background shows what happened meanwhile as soon as it is looked at. */

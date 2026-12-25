@@ -25,6 +25,16 @@ class WatchReminder(BaseModel):
     notify_at: str
 
 
+def client_address(request: Request) -> str:
+    """Who is asking. Railway's proxy makes the connection, and names the client in a header.
+
+    Without that proxy anyone can write the header, so the connection's own address stays beside it.
+    """
+    peer = request.client.host if request.client else "unknown"
+    named = request.headers.get("X-Real-IP")
+    return f"{named} via {peer}" if named else peer
+
+
 def verify_watch_key(key: str | None, client: str) -> None:
     expected = os.getenv("WATCH_DEVICE_KEY")
     if not expected:
@@ -48,7 +58,7 @@ def student_reminders(
     conn: Database,
     device_key: str | None = Header(default=None, alias="X-Watch-Key"),
 ) -> list[WatchReminder]:
-    verify_watch_key(device_key, request.client.host if request.client else "unknown")
+    verify_watch_key(device_key, client_address(request))
     not_available = HTTPException(404, "Student not available", headers=NO_STORE)
     if not re.fullmatch(r"[0-9]{3}", student_code):
         raise not_available

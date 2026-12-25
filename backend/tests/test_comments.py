@@ -150,3 +150,29 @@ def test_comment_is_trimmed_and_a_blank_one_refused(client: TestClient) -> None:
 
     assert comment(" \n ").status_code == 422
     assert comment("  做得好  ").json()["content"] == "做得好"
+
+
+def test_a_comment_is_told_once_until_it_is_read(client: TestClient) -> None:
+    people = {n: auth_header(login(client, f"{n}001")) for n in ("expert", "parent", "student")}
+    expert = login(client, "expert001")
+    task_id = _create_task(client, expert, primary_case_id(client, expert))
+    path = f"/tasks/{task_id}/comments"
+
+    def told(name: str) -> list[tuple[str, int]]:
+        listed = client.get("/notifications", headers=people[name]).json()
+        return [(n["actor_role"], n["is_read"]) for n in listed if n["type"] == "task_commented"]
+
+    for content in ("第一則", "第二則"):
+        client.post(path, headers=people["parent"], json={"content": content})
+    assert told("expert") == told("student") == [("Parent", 0)]
+    assert told("parent") == [], "nobody is told of their own comment"
+
+    client.get(path, headers=people["expert"])
+    assert told("expert") == [("Parent", 1)]
+    assert told("student") == [("Parent", 0)], "reading is each person's own"
+
+    client.post(path, headers=people["parent"], json={"content": "第三則"})
+    assert told("expert") == [("Parent", 0)], "a new one is news again"
+    client.post(path, headers=people["expert"], json={"content": "回覆"})
+    assert told("expert") == [("Parent", 1)], "answering is reading"
+    assert told("parent") == told("student") == [("Expert", 0)]

@@ -98,12 +98,18 @@ export async function refreshUnread() {
   if (count !== null && token === state.token) state.unreadCount = count;
 }
 
-/** Reads the open thread again if it has other comments by now than the ones shown. */
-async function refreshThread() {
+/**
+ * Reads the open thread again if it has other comments by now than the ones shown, and returns
+ * whether it did. That marks them read, so it is for when the page can be drawn with them.
+ */
+export async function refreshThread() {
   const taskId = state.commentTaskId;
   const task = state.tasks.find((t) => t.task_id === taskId);
-  if (!task || task.comment_count === howMany(state.comments)) return;
+  if (!task || task.comment_count === howMany(state.comments)) return false;
   keepComments(taskId, await api(`/tasks/${taskId}/comments`));
+  // Reading them also read the notification that told of them.
+  await refreshUnread();
+  return true;
 }
 
 /**
@@ -127,7 +133,6 @@ export async function loadNews() {
 
   if (isBehind) await loadTasks(shown.revision);
   else if (!state.selectedCaseId) await selectCase(cases[0].case_id);
-  await refreshThread();
   if (token !== state.token) return false;
   // A case created here while the list was on its way is not in it.
   const listed = new Set(cases.map((c) => c.case_id));
