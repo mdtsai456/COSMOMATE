@@ -64,6 +64,27 @@ export async function refreshUnread() {
   }
 }
 
+/** Whether the tasks are still to be loaded. A load that failed leaves them owed. */
+let tasksDue = false;
+
+/**
+ * Brings what others did meanwhile, and returns whether there was any. When the notifications
+ * changed, so did the tasks, and they are loaded again. `afterAbsence` loads them whatever the
+ * notifications say. It fails when the tasks could not be loaded.
+ */
+export async function loadNews(afterAbsence = false) {
+  tasksDue ||= afterAbsence;
+  const early = tasksDue;
+  // Tasks already known to be due do not wait for the count: both are asked for at once.
+  const [changed] = await Promise.all([refreshUnread(), early && loadTasks()]);
+  if (changed && !early) {
+    tasksDue = true;
+    await loadTasks();
+  }
+  tasksDue = false;
+  return early || changed;
+}
+
 /**
  * Counts the notifications again after a change here took some away with it. The count also
  * changes when someone else did something, so the tasks are then loaded again. If that fails,

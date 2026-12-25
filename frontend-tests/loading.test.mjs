@@ -6,7 +6,7 @@ import { test } from "node:test";
 
 globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 
-const { changeMoods, changeTasks, loadTasks, refreshUnread } = await import(
+const { changeMoods, changeTasks, loadNews, loadTasks, refreshUnread } = await import(
   "../frontend/js/data.js"
 );
 const { state } = await import("../frontend/js/state.js");
@@ -119,4 +119,67 @@ test("a notification that was taken back is news, like one that arrived", async 
   assert.equal(await refreshUnread(), true);
   assert.equal(await refreshUnread(), false);
   assert.equal(state.unreadCount, 1);
+});
+
+/**
+ * A server with one case. `asked` lists what it was asked for, in order. The count is answered
+ * when `letCountGo` is called, if `holdCount` is set; the tasks fail while `down` is set.
+ */
+function server({ count, tasks = [], holdCount = false }) {
+  const there = { asked: [], count, tasks, down: false, letCountGo: () => {} };
+  globalThis.fetch = (path) => {
+    const what = path.split("/").at(-1);
+    there.asked.push(what);
+    if (what === "unread-count") {
+      const answer = () => new Response(JSON.stringify({ count: there.count }));
+      if (!holdCount) return Promise.resolve(answer());
+      return new Promise((resolve) => (there.letCountGo = () => resolve(answer())));
+    }
+    if (there.down) return Promise.reject(new TypeError("Failed to fetch"));
+    return Promise.resolve(new Response(JSON.stringify(what === "tasks" ? there.tasks : [])));
+  };
+  return there;
+}
+
+test("the tasks are asked for only when the notifications changed", async () => {
+  const there = server({ count: 2, tasks: [{ task_id: 7 }] });
+  Object.assign(state, { selectedCaseId: 1, unreadCount: 2, tasks: [] });
+
+  assert.equal(await loadNews(), false);
+  assert.deepEqual(there.asked, ["unread-count"]);
+
+  there.count = 3;
+  assert.equal(await loadNews(), true);
+  assert.deepEqual(there.asked.slice(1), ["unread-count", "tasks", "moods"]);
+  assert.deepEqual(state.tasks, [{ task_id: 7 }]);
+});
+
+test("after an absence the tasks are asked for at once with the count", async () => {
+  const there = server({ count: 2, tasks: [{ task_id: 7 }], holdCount: true });
+  Object.assign(state, { selectedCaseId: 1, unreadCount: 2, tasks: [] });
+
+  const news = loadNews(true);
+  assert.deepEqual(there.asked, ["unread-count", "tasks", "moods"], "all before any answer");
+  there.letCountGo();
+
+  assert.equal(await news, true, "the page is drawn again though the count is the same");
+  assert.deepEqual(state.tasks, [{ task_id: 7 }]);
+});
+
+test("tasks that could not be loaded are asked for again the next time", async () => {
+  const there = server({ count: 3, tasks: [{ task_id: 7 }] });
+  Object.assign(state, { selectedCaseId: 1, unreadCount: 2, tasks: [] });
+
+  there.down = true;
+  await assert.rejects(loadNews(), /無法連線/);
+  assert.equal(state.unreadCount, 3, "the count is already known");
+
+  // By now the count is no news, but the tasks it announced are still missing.
+  there.down = false;
+  assert.equal(await loadNews(), true);
+  assert.deepEqual(state.tasks, [{ task_id: 7 }]);
+
+  there.asked.length = 0;
+  assert.equal(await loadNews(), false);
+  assert.deepEqual(there.asked, ["unread-count"], "nothing is owed any more");
 });

@@ -2,7 +2,7 @@
 
 import { setError } from "./js/api.js";
 import { canShow, isBusy, paintUnreadBadge, renderApp } from "./js/dashboard.js";
-import { loadSession, loadTasks, refreshUnread } from "./js/data.js";
+import { loadNews, loadSession } from "./js/data.js";
 import { renderIntro } from "./js/intro.js";
 import { renderLogin } from "./js/login.js";
 import { showPage } from "./js/page.js";
@@ -56,26 +56,11 @@ function showNews(arrived) {
   }
 }
 
-/** Whether the tasks are still to be loaded. A load that failed leaves them owed to the next time. */
-let tasksDue = false;
-
-/**
- * Asked every few seconds. When the notifications changed, so did the tasks, and they are loaded
- * again. `afterAbsence` loads them whatever the notifications say.
- */
+/** Asked every few seconds, and with `afterAbsence` when the tab is looked at again. */
 async function catchUp(afterAbsence = false) {
   if (document.hidden || !state.user) return;
-  tasksDue ||= afterAbsence;
-  const early = tasksDue;
   try {
-    // Tasks already known to be due do not wait for the count: both are asked for at once.
-    const [changed] = await Promise.all([refreshUnread(), early && loadTasks()]);
-    if (changed && !early) {
-      tasksDue = true;
-      await loadTasks();
-    }
-    tasksDue = false;
-    showNews(early || changed);
+    showNews(await loadNews(afterAbsence));
   } catch {
     // The next time tries again.
   }
