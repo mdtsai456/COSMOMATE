@@ -2,12 +2,8 @@ from __future__ import annotations
 
 import os
 import sqlite3
-from collections.abc import Iterator
 from contextlib import closing
 from pathlib import Path
-from typing import Annotated
-
-from fastapi import Depends
 
 from app.migrations import migrate
 
@@ -22,20 +18,26 @@ def get_db_path() -> str:
 def get_connection() -> sqlite3.Connection:
     path = get_db_path()
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    # FastAPI may run a request's dependency and its endpoint in different threads.
-    conn = sqlite3.connect(path, check_same_thread=False)
+    conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
 
 
-def request_connection() -> Iterator[sqlite3.Connection]:
-    """One connection per request. Whatever the endpoint did not commit is rolled back."""
-    with closing(get_connection()) as conn:
-        yield conn
+def json_object(**columns: str) -> str:
+    """SQL that writes a row as JSON: each name with the expression its value comes from.
+
+    SQLite writes a list several times faster than Python can build and then encode it.
+    """
+    return f"json_object({', '.join(f"'{name}', {value}" for name, value in columns.items())})"
 
 
-Database = Annotated[sqlite3.Connection, Depends(request_connection)]
+def json_columns(table: str, *names: str) -> str:
+    return json_object(**{name: f"{table}.{name}" for name in names})
+
+
+def json_list(rows: sqlite3.Cursor) -> str:
+    return f"[{','.join([row[0] for row in rows])}]"
 
 
 def init_db() -> None:

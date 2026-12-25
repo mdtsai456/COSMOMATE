@@ -1,8 +1,7 @@
 from __future__ import annotations
 
-from fastapi.testclient import TestClient
 
-from tests.conftest import auth_header, login, primary_case_id
+from tests.conftest import TestClient, auth_header, login, primary_case_id
 
 
 def _create_task(client: TestClient, token: str, case_id: int, title: str = "留言任務") -> int:

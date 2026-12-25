@@ -16,6 +16,11 @@ jobs:
         working-directory: backend
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm ci && npm run build
+        working-directory: .
       - uses: astral-sh/setup-uv@v10.4.2
       - run: uv sync --locked
       - run: uv run --no-sync pytest
@@ -27,4 +32,40 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - run: node --test "frontend-tests/*.test.mjs"
+      - run: npm ci
+      - run: npm test
+
+  image:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        # Named, so that a failure within a pipe counts too.
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build --tag cosmomate .
+      - run: docker run --detach --name cosmomate --publish 127.0.0.1:8080:8080 cosmomate
+      - name: The server answers
+        run: |
+          curl --fail --silent --show-error --max-time 5 --retry 30 --retry-delay 1 --retry-all-errors \
+            http://127.0.0.1:8080/health | grep --fixed-strings '{"status":"ok"}'
+      - name: The page is served
+        run: |
+          curl --fail --silent --show-error --max-time 5 --output page.html http://127.0.0.1:8080/
+          grep --quiet 'id="intro-login"' page.html
+          picture=$(grep --only-matching --extended-regexp '/img/[0-9a-f]{8}/moon\.webp' page.html | head -n 1)
+          curl --fail --silent --show-error --max-time 5 --output /dev/null "http://127.0.0.1:8080$picture"
+      - name: Memory while idle
+        run: |
+          sleep 10
+          # The server is the container's first process. Pss counts shared pages by its share of them.
+          {
+            echo '### Memory while idle'
+            echo '```'
+            docker exec cosmomate grep --extended-regexp '^(Rss|Pss|Private_Dirty|Private_Clean):' /proc/1/smaps_rollup
+            docker stats --no-stream --format 'Container: {{.MemUsage}}' cosmomate
+            echo '```'
+          } | tee --append "$GITHUB_STEP_SUMMARY"
+      - name: What the server logged
+        if: failure()
+        run: docker logs cosmomate

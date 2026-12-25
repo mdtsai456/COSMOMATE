@@ -1,0 +1,466 @@
+{
+ "base": {
+  "4g first visit: FCP": {
+   "median": 1440,
+   "samples": [
+    1420,
+    1444,
+    1432,
+    1440,
+    1440
+   ]
+  },
+  "4g first visit: LCP": {
+   "median": 1952,
+   "samples": [
+    1952,
+    1956,
+    1948,
+    1952,
+    1956
+   ]
+  },
+  "4g first visit: can press login": {
+   "median": 2251.2,
+   "samples": [
+    2250.9,
+    2252.9,
+    2246.3,
+    2251.2,
+    2253.2
+   ]
+  },
+  "first visit: KB": {
+   "median": 261.7,
+   "samples": [
+    261.7,
+    261.7,
+    261.7,
+    261.7,
+    261.7
+   ]
+  },
+  "first visit: requests": {
+   "median": 31,
+   "samples": [
+    31,
+    31,
+    31,
+    31,
+    31
+   ]
+  },
+  "4g signed in, empty cache: tasks shown": {
+   "median": 1704.9,
+   "samples": [
+    1698.1,
+    1705.4,
+    1679.6,
+    1765.6,
+    1704.9
+   ]
+  },
+  "signed in, empty cache: KB": {
+   "median": 236.09,
+   "samples": [
+    236.09,
+    236.09,
+    236.09,
+    236.09,
+    236.09
+   ]
+  },
+  "signed in, empty cache: requests": {
+   "median": 40,
+   "samples": [
+    40,
+    40,
+    40,
+    40,
+    40
+   ]
+  },
+  "4g signed in, again: tasks shown": {
+   "median": 1383.2,
+   "samples": [
+    1388.1,
+    1370.6,
+    1378,
+    1385.1,
+    1383.2
+   ]
+  },
+  "signed in, again: KB": {
+   "median": 15.61,
+   "samples": [
+    15.61,
+    15.61,
+    15.61,
+    15.61,
+    15.61
+   ]
+  },
+  "signed in, again: requests": {
+   "median": 40,
+   "samples": [
+    40,
+    40,
+    40,
+    40,
+    40
+   ]
+  },
+  "local first visit: FCP": {
+   "median": 116,
+   "samples": [
+    116,
+    116,
+    116,
+    104,
+    116
+   ]
+  },
+  "local first visit: LCP": {
+   "median": 116,
+   "samples": [
+    116,
+    116,
+    116,
+    104,
+    116
+   ]
+  },
+  "local first visit: can press login": {
+   "median": 1062.5,
+   "samples": [
+    1062.5,
+    1076.2,
+    1061.9,
+    1055.9,
+    1067
+   ]
+  },
+  "local signed in, empty cache: tasks shown": {
+   "median": 126.9,
+   "samples": [
+    128.1,
+    135.4,
+    126.9,
+    115.1,
+    105.7
+   ]
+  },
+  "local signed in, again: tasks shown": {
+   "median": 59.5,
+   "samples": [
+    62.1,
+    56.3,
+    59.4,
+    59.5,
+    72.2
+   ]
+  },
+  "dashboard JS heap MB": {
+   "median": 1.47,
+   "samples": [
+    1.47,
+    1.47,
+    1.47,
+    1.47,
+    1.47
+   ]
+  },
+  "dashboard DOM nodes": {
+   "median": 681,
+   "samples": [
+    681,
+    681,
+    681,
+    681,
+    681
+   ]
+  },
+  "switch to history ms": {
+   "median": 1.3,
+   "samples": [
+    1.3,
+    1.5,
+    1.3,
+    1.3,
+    1.5
+   ]
+  },
+  "switch to status ms": {
+   "median": 2.1,
+   "samples": [
+    2.1,
+    2.2,
+    2.1,
+    2,
+    2.2
+   ]
+  },
+  "switch to open ms": {
+   "median": 2.7,
+   "samples": [
+    2.7,
+    2.8,
+    2.7,
+    2.6,
+    2.8
+   ]
+  },
+  "heap after 120 switches MB": {
+   "median": 1.79,
+   "samples": [
+    1.79,
+    1.79,
+    1.79,
+    1.79,
+    1.79
+   ]
+  },
+  "nodes after 120 switches": {
+   "median": 681,
+   "samples": [
+    681,
+    681,
+    681,
+    681,
+    681
+   ]
+  }
+ },
+ "new": {
+  "4g first visit: FCP": {
+   "median": 284,
+   "samples": [
+    284,
+    280,
+    300,
+    284,
+    276
+   ]
+  },
+  "4g first visit: LCP": {
+   "median": 440,
+   "samples": [
+    440,
+    448,
+    456,
+    436,
+    440
+   ]
+  },
+  "4g first visit: can press login": {
+   "median": 269.4,
+   "samples": [
+    268.1,
+    269.9,
+    285.3,
+    269.4,
+    267.9
+   ]
+  },
+  "first visit: KB": {
+   "median": 44.38,
+   "samples": [
+    44.38,
+    44.38,
+    44.38,
+    44.38,
+    44.38
+   ]
+  },
+  "first visit: requests": {
+   "median": 3,
+   "samples": [
+    3,
+    3,
+    3,
+    3,
+    3
+   ]
+  },
+  "4g signed in, empty cache: tasks shown": {
+   "median": 513.6,
+   "samples": [
+    509.1,
+    513.6,
+    514.2,
+    543.5,
+    492.1
+   ]
+  },
+  "signed in, empty cache: KB": {
+   "median": 71.01,
+   "samples": [
+    71.01,
+    71.01,
+    71.01,
+    71.01,
+    71.01
+   ]
+  },
+  "signed in, empty cache: requests": {
+   "median": 10,
+   "samples": [
+    10,
+    10,
+    10,
+    10,
+    10
+   ]
+  },
+  "4g signed in, again: tasks shown": {
+   "median": 106.1,
+   "samples": [
+    112,
+    118.3,
+    101.7,
+    104.6,
+    106.1
+   ]
+  },
+  "signed in, again: KB": {
+   "median": 4,
+   "samples": [
+    4,
+    4,
+    4,
+    4,
+    4
+   ]
+  },
+  "signed in, again: requests": {
+   "median": 10,
+   "samples": [
+    10,
+    10,
+    10,
+    10,
+    10
+   ]
+  },
+  "local first visit: FCP": {
+   "median": 44,
+   "samples": [
+    52,
+    48,
+    44,
+    40,
+    40
+   ]
+  },
+  "local first visit: LCP": {
+   "median": 44,
+   "samples": [
+    52,
+    48,
+    44,
+    40,
+    40
+   ]
+  },
+  "local first visit: can press login": {
+   "median": 30.6,
+   "samples": [
+    31,
+    33.4,
+    30.6,
+    30.6,
+    29.7
+   ]
+  },
+  "local signed in, empty cache: tasks shown": {
+   "median": 78.7,
+   "samples": [
+    84.8,
+    75.3,
+    76.1,
+    85.1,
+    78.7
+   ]
+  },
+  "local signed in, again: tasks shown": {
+   "median": 33.2,
+   "samples": [
+    33.2,
+    41.6,
+    39.9,
+    32.5,
+    30.9
+   ]
+  },
+  "dashboard JS heap MB": {
+   "median": 1.43,
+   "samples": [
+    1.43,
+    1.43,
+    1.43,
+    1.43,
+    1.43
+   ]
+  },
+  "dashboard DOM nodes": {
+   "median": 634,
+   "samples": [
+    634,
+    634,
+    634,
+    634,
+    634
+   ]
+  },
+  "switch to history ms": {
+   "median": 1.4,
+   "samples": [
+    1.5,
+    1.4,
+    1.4,
+    1.4,
+    1.4
+   ]
+  },
+  "switch to status ms": {
+   "median": 2.2,
+   "samples": [
+    2.2,
+    2.2,
+    2.2,
+    2.1,
+    2.3
+   ]
+  },
+  "switch to open ms": {
+   "median": 2.7,
+   "samples": [
+    2.7,
+    2.7,
+    2.7,
+    2.7,
+    2.8
+   ]
+  },
+  "heap after 120 switches MB": {
+   "median": 1.73,
+   "samples": [
+    1.73,
+    1.73,
+    1.73,
+    1.73,
+    1.73
+   ]
+  },
+  "nodes after 120 switches": {
+   "median": 634,
+   "samples": [
+    634,
+    634,
+    634,
+    634,
+    634
+   ]
+  }
+ }
+}

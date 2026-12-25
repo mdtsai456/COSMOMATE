@@ -2,10 +2,9 @@
 
 import { setError } from "./js/api.js";
 import { canShow, isBusy, isOutdated, paintUnreadBadge, renderApp } from "./js/dashboard.js";
-import { loadNews, loadSession, refreshThread } from "./js/data.js";
-import { renderIntro } from "./js/intro.js";
-import { renderLogin } from "./js/login.js";
-import { showPage } from "./js/page.js";
+import { keepPage, loadNews, loadSession, recallPage, refreshThread } from "./js/data.js";
+import { renderLogin, startIntro } from "./js/login.js";
+import { hasTyped, showPage } from "./js/page.js";
 import { lastPlace } from "./js/place.js";
 import { clearSession, state } from "./js/state.js";
 
@@ -14,23 +13,38 @@ let pollTimer;
 /** Something arrived while the user was filling in a form; show it once they are done. */
 let renderDue = false;
 
-/** Opens where the user last was, as far as the person signed in now can be there. */
-async function openDashboard() {
-  const last = lastPlace();
-  await loadSession(last.caseId);
+/** Draws the dashboard where the user last was, as far as the person signed in now can be there. */
+function showDashboard(last) {
   if (canShow(last)) state.view = last.view;
   renderApp();
   clearInterval(pollTimer);
   pollTimer = setInterval(catchUp, POLL_MS);
 }
 
-/** Continues a saved login. An expired one ends the session, which shows the login form. */
+async function openDashboard() {
+  const last = lastPlace();
+  await loadSession(last.caseId);
+  showDashboard(last);
+  keepPage();
+}
+
+/**
+ * Continues a saved login. The page is shown as it was left, and drawn again if the server knows
+ * better. An expired login ends the session, which shows the login form.
+ */
 async function resume() {
-  showPage("app", `<p class="page-note" role="status">載入中…</p>`);
+  const last = lastPlace();
+  const recalled = recallPage(last.caseId);
+  if (recalled) showDashboard(last);
+  else showPage("app", `<p class="page-note" role="status">載入中…</p>`);
   try {
-    await openDashboard();
-  } catch {
-    if (state.token) renderOffline();
+    if (!recalled) return await openDashboard();
+    showNews(await loadSession(last.caseId));
+    keepPage();
+  } catch (err) {
+    if (!state.token) return;
+    if (recalled) setError(err.message);
+    else renderOffline();
   }
 }
 
@@ -73,7 +87,11 @@ async function catchUp() {
 }
 
 /** A tab that was in the background shows what happened meanwhile as soon as it is looked at. */
-document.addEventListener("visibilitychange", catchUp);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) keepPage();
+  else catchUp();
+});
+window.addEventListener("pagehide", keepPage);
 
 /** Signing out and an expired login both end here. */
 window.addEventListener("session-end", (e) => {
@@ -86,15 +104,14 @@ window.addEventListener("session-end", (e) => {
   setError(e.detail);
 });
 
-/**
- * The font for what people type: a long list of slices, which nothing waits for. It goes before
- * the interface's own slice, since a browser takes the slice listed last.
- */
-const typed = Object.assign(document.createElement("link"), {
-  rel: "stylesheet",
-  href: "/fonts/swei-gothic.css",
-});
-document.getElementById("interface-font").before(typed);
-
 if (state.token) resume();
-else renderIntro(() => renderLogin(openDashboard));
+else startIntro(openDashboard);
+
+/** The page is kept in the browser. It says when it showed an old one, which is changed at once. */
+const { serviceWorker } = navigator;
+serviceWorker?.addEventListener("message", () => {
+  const isTyping = document.activeElement?.matches("input, textarea");
+  if (!isBusy() && !isTyping && !state.moodDraft && !hasTyped()) location.reload();
+});
+serviceWorker?.startMessages();
+window.addEventListener("load", () => serviceWorker?.register("/sw.js").catch(() => {}));

@@ -1,8 +1,7 @@
 from __future__ import annotations
 
-from fastapi.testclient import TestClient
 
-from tests.conftest import auth_header, login
+from tests.conftest import TestClient, auth_header, login
 
 
 def test_expert_lists_students_and_parents(client: TestClient) -> None:

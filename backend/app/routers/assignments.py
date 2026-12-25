@@ -2,24 +2,16 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from fastapi import APIRouter, HTTPException, status
 
 from app import taiwan
 from app.access import require_case, require_role
-from app.auth import CurrentUser
 from app.cases import record_change
-from app.db import Database
+from app.fields import copy_with
 from app.notifications import notify_case
-from app.schemas import (
-    AssignmentCreateRequest,
-    AssignmentCreateResponse,
-    Id,
-    RecurringPlanIn,
-    TaskItemIn,
-)
-from app.tasks import expand_recurring_dates, fetch_tasks
-
-router = APIRouter(prefix="/cases", tags=["assignments"])
+from app.routers import routes
+from app.schemas import AssignmentCreateRequest, RecurringPlanIn, TaskItemIn
+from app.tasks import expand_recurring_dates, tasks_json
+from app.web import HTTPError, Request
 
 
 def expand_recurring_task(template: TaskItemIn, plan: RecurringPlanIn) -> list[TaskItemIn]:
@@ -31,28 +23,25 @@ def expand_recurring_task(template: TaskItemIn, plan: RecurringPlanIn) -> list[T
     try:
         sessions = expand_recurring_dates(start, plan.times_per_week, plan.weeks)
     except OverflowError as exc:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, "開始日期不是有效的日期"
-        ) from exc
+        raise HTTPError(422, "開始日期不是有效的日期") from exc
 
     tasks = []
     for number, due in enumerate(sessions, start=1):
         session = f"每次 {plan.daily_duration}（第 {number}/{len(sessions)} 次）"
         tasks.append(
-            template.model_copy(
-                update={
-                    "content": f"{template.content}\n{session}" if template.content else session,
-                    "deadline": taiwan.as_deadline(due),
-                }
+            copy_with(
+                template,
+                content=f"{template.content}\n{session}" if template.content else session,
+                deadline=taiwan.as_deadline(due),
             )
         )
     return tasks
 
 
-@router.post("/{case_id}/assignments", response_model=AssignmentCreateResponse)
-def create_assignment(
-    case_id: Id, body: AssignmentCreateRequest, user: CurrentUser, conn: Database
-) -> dict[str, object]:
+@routes.add("POST", "/cases/{case_id}/assignments")
+def create_assignment(request: Request, case_id: int) -> str:
+    user, conn = request.user, request.conn
+    body = request.read(AssignmentCreateRequest)
     case = require_case(conn, case_id, user)
     require_role(user, "Parent", "Expert", detail="只有家長與專家可以指派任務")
 
@@ -77,25 +66,23 @@ def create_assignment(
     notify_case(conn, "task_assigned", case, task_ids[0], user["user_id"])
     record_change(conn, case_id)
     conn.commit()
-    return {
-        "assignment_id": assignment_id,
-        "case_id": case_id,
-        "tasks": fetch_tasks(conn, user["user_id"], "ta.assignment_id", assignment_id),
-    }
+    created = tasks_json(conn, user["user_id"], "ta.assignment_id", assignment_id)
+    return f'{{"assignment_id":{assignment_id},"case_id":{case_id},"tasks":{created}}}'
 
 
-@router.delete("/{case_id}/assignments/{assignment_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_open_tasks(case_id: Id, assignment_id: Id, user: CurrentUser, conn: Database) -> None:
+@routes.add("DELETE", "/cases/{case_id}/assignments/{assignment_id}", status=204)
+def delete_open_tasks(request: Request, case_id: int, assignment_id: int) -> None:
     """Ends an assignment: what is not finished goes, and what is finished stays."""
+    user, conn = request.user, request.conn
     require_case(conn, case_id, user)
     assignment = conn.execute(
         "SELECT assigned_by FROM task_assignments WHERE assignment_id = ? AND case_id = ?",
         (assignment_id, case_id),
     ).fetchone()
     if assignment is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "找不到這次指派")
+        raise HTTPError(404, "找不到這次指派")
     if assignment["assigned_by"] != user["user_id"]:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "只有指派這些任務的人可以刪除")
+        raise HTTPError(403, "只有指派這些任務的人可以刪除")
     conn.execute(
         "DELETE FROM tasks WHERE assignment_id = ? AND completed_at IS NULL", (assignment_id,)
     )

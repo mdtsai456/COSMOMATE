@@ -4,25 +4,15 @@ import logging
 import os
 import re
 from datetime import datetime, timedelta, timezone
-from secrets import compare_digest
+from hmac import compare_digest
 
-from fastapi import APIRouter, Header, HTTPException, Request, Response
-from pydantic import BaseModel
-
-from app.db import Database
+from app.routers import routes
 from app.taiwan import TAIWAN_TIME, as_deadline
+from app.web import HTTPError, Request, Response, to_json
 
-router = APIRouter(prefix="/watch", tags=["watch"])
-log = logging.getLogger("uvicorn.error")
+log = logging.getLogger("cosmomate")
 NO_STORE = {"Cache-Control": "no-store"}
 LEAD_TIME = timedelta(minutes=5)
-
-
-class WatchReminder(BaseModel):
-    student_id: str
-    task_id: int
-    task_name: str
-    notify_at: str
 
 
 def client_address(request: Request) -> str:
@@ -30,18 +20,17 @@ def client_address(request: Request) -> str:
 
     Without that proxy anyone can write the header, so the connection's own address stays beside it.
     """
-    peer = request.client.host if request.client else "unknown"
-    named = request.headers.get("X-Real-IP")
-    return f"{named} via {peer}" if named else peer
+    named = request.headers.get("x-real-ip")
+    return f"{named} via {request.client}" if named else request.client
 
 
 def verify_watch_key(key: str | None, client: str) -> None:
     expected = os.getenv("WATCH_DEVICE_KEY")
     if not expected:
-        raise HTTPException(503, "Watch not configured", headers=NO_STORE)
+        raise HTTPError(503, "Watch not configured", NO_STORE)
     if not key or not compare_digest(key.encode(), expected.encode()):
         log.warning("Watch credential rejected for client %s", client)
-        raise HTTPException(401, "Invalid watch credential", headers=NO_STORE)
+        raise HTTPError(401, "Invalid watch credential", NO_STORE)
 
 
 def notify_at(deadline: str, now: datetime) -> str:
@@ -50,16 +39,11 @@ def notify_at(deadline: str, now: datetime) -> str:
     return max(due - LEAD_TIME, now).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-@router.get("/students/{student_code}/reminders", response_model=list[WatchReminder])
-def student_reminders(
-    student_code: str,
-    request: Request,
-    response: Response,
-    conn: Database,
-    device_key: str | None = Header(default=None, alias="X-Watch-Key"),
-) -> list[WatchReminder]:
-    verify_watch_key(device_key, client_address(request))
-    not_available = HTTPException(404, "Student not available", headers=NO_STORE)
+@routes.add("GET", "/watch/students/{student_code:text}/reminders", public=True)
+def student_reminders(request: Request, student_code: str) -> Response:
+    conn = request.conn
+    verify_watch_key(request.headers.get("x-watch-key"), client_address(request))
+    not_available = HTTPError(404, "Student not available", NO_STORE)
     if not re.fullmatch(r"[0-9]{3}", student_code):
         raise not_available
 
@@ -81,13 +65,13 @@ def student_reminders(
         """,
         (student["user_id"], as_deadline(now)),
     )
-    response.headers.update(NO_STORE)
-    return [
-        WatchReminder(
-            student_id=student_code,
-            task_id=row["task_id"],
-            task_name=row["title"],
-            notify_at=notify_at(row["deadline"], now),
-        )
+    reminders = [
+        {
+            "student_id": student_code,
+            "task_id": row["task_id"],
+            "task_name": row["title"],
+            "notify_at": notify_at(row["deadline"], now),
+        }
         for row in rows
     ]
+    return Response(to_json(reminders).encode(), headers=NO_STORE)

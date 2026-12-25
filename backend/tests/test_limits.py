@@ -5,10 +5,9 @@ from __future__ import annotations
 from datetime import timedelta
 
 import pytest
-from fastapi.testclient import TestClient
 
 from app import login_limit, taiwan
-from tests.conftest import auth_header, login, primary_case_id
+from tests.conftest import TestClient, auth_header, login, primary_case_id
 
 TOO_LARGE = 2**63
 

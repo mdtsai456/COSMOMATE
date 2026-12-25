@@ -7,12 +7,11 @@ from contextlib import closing
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
 from app import taiwan
 from app.db import get_connection, init_db
 from app.migrations import STEPS
-from tests.conftest import auth_header, login
+from tests.conftest import TestClient, auth_header, login
 
 PLAN = {"daily_duration": "10 分鐘", "times_per_week": 7, "weeks": 12}
 

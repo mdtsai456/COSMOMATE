@@ -12,11 +12,10 @@ import argparse
 import sqlite3
 from contextlib import closing
 from getpass import getpass
-from typing import get_args
 
 from app.auth import hash_password
 from app.db import get_connection, init_db
-from app.schemas import Role
+from app.schemas import ROLES
 
 SHORTEST_PASSWORD = 8
 
@@ -36,7 +35,7 @@ def main(arguments: list[str] | None = None) -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     for command in ("add", "password", "disable", "enable"):
         commands.add_parser(command).add_argument("username")
-    commands.choices["add"].add_argument("role", choices=get_args(Role))
+    commands.choices["add"].add_argument("role", choices=ROLES)
     commands.choices["add"].add_argument("display_name")
     asked = parser.parse_args(arguments)
 

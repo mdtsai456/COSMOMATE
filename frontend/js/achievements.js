@@ -3,14 +3,9 @@ import { MAX_LEVEL, TASKS_PER_LEVEL } from "./progress.js";
 export const levelImage = (level) => `/img/level${level}.webp`;
 
 const LOCK = `
-<span class="achievement-lock" aria-hidden="true">
-  <svg viewBox="0 0 48 48">
-<path d="M16 22v-6a8 8 0 0 1 16 0v6" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/>
-<rect x="12" y="21" width="24" height="20" rx="4.5" fill="currentColor"/>
-<circle cx="24" cy="29.5" r="2.4" fill="#eef1f4"/>
-<path d="M24 32v5" stroke="#eef1f4" stroke-width="2.2" stroke-linecap="round"/>
-  </svg>
-</span>`;
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+    <rect x="5.5" y="10.5" width="13" height="9.5" rx="2.5" /><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5" />
+  </svg>`;
 
 export function achievementsSection(level) {
   const cards = Array.from({ length: MAX_LEVEL }, (_, i) => {
@@ -18,7 +13,7 @@ export function achievementsSection(level) {
     const unlocked = n <= level;
     return `
       <article class="achievement-card${unlocked ? "" : " is-locked"}">
-        <div class="achievement-frame">
+        <div class="portrait">
           ${unlocked ? `<img src="${levelImage(n)}" alt="" width="150" height="150" loading="lazy" />` : LOCK}
         </div>
         <p>Level ${n}</p>

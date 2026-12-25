@@ -1,14 +1,14 @@
-"""Daily SQLite online backups to a private S3-compatible bucket."""
+"""python -m app.sqlite_backup 2026-12-25: backs the database up to a private S3-compatible bucket."""
 
-import asyncio
 import hashlib
 import logging
 import os
 import shutil
+import signal
 import sqlite3
+import sys
 import tempfile
 from contextlib import closing
-from datetime import datetime, timedelta
 from pathlib import Path
 
 import boto3
@@ -16,15 +16,8 @@ from botocore.config import Config
 from botocore.exceptions import ClientError
 
 from app.db import get_db_path
-from app.taiwan import TAIWAN_TIME
 
-log = logging.getLogger("uvicorn.error")
-
-
-def latest_run(now: datetime) -> datetime:
-    now = now.astimezone(TAIWAN_TIME)
-    scheduled = now.replace(hour=3, minute=0, second=0, microsecond=0)
-    return scheduled if now >= scheduled else scheduled - timedelta(days=1)
+log = logging.getLogger("cosmomate")
 
 
 def readonly_db(path: Path) -> sqlite3.Connection:
@@ -76,7 +69,7 @@ def backup_and_verify(s3, bucket: str, key: str, database: Path) -> None:
                  key, restored.stat().st_size, digest, counts)
 
 
-def run_daily_backup(scheduled: datetime) -> None:
+def run_daily_backup(day: str) -> None:
     s3 = boto3.client(
         "s3",
         endpoint_url=os.environ["SQLITE_BACKUP_ENDPOINT"],
@@ -87,20 +80,17 @@ def run_daily_backup(scheduled: datetime) -> None:
     )
     try:
         backup_and_verify(s3, os.environ["SQLITE_BACKUP_BUCKET"],
-                          f"sqlite/{scheduled.date()}.db", Path(get_db_path()))
+                          f"sqlite/{day}.db", Path(get_db_path()))
     finally:
         s3.close()
 
 
-async def daily_backups() -> None:
-    while True:
-        scheduled = latest_run(datetime.now(TAIWAN_TIME))
-        try:
-            await asyncio.to_thread(run_daily_backup, scheduled)
-        except Exception:
-            log.exception("SQLite backup failed; retrying in five minutes")
-            await asyncio.sleep(300)
-            continue
-        next_run = scheduled + timedelta(days=1)
-        log.info("Next SQLite backup: %s", next_run.isoformat())
-        await asyncio.sleep(max(0, (next_run - datetime.now(TAIWAN_TIME)).total_seconds()))
+if __name__ == "__main__":
+    # Told to stop, it still removes its copies of the database.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
+    try:
+        run_daily_backup(sys.argv[1])
+    except Exception:
+        log.exception("SQLite backup failed")
+        raise SystemExit(1) from None

@@ -3,11 +3,10 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
 from app import accounts
 from app.main import app
-from tests.conftest import auth_header, login
+from tests.conftest import TestClient, auth_header, login
 
 
 def _type(monkeypatch: pytest.MonkeyPatch, *passwords: str) -> None:

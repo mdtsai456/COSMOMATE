@@ -6,11 +6,12 @@ requires-python = ">=3.12"
 dependencies = [
     "bcrypt>=5.0.0",
     "boto3>=1.44.10",
-    "fastapi[standard]>=0.141.1",
-    "pyjwt>=2.13.0",
+    "httptools>=0.8.0",
+    "uvloop>=0.22.1; sys_platform != 'win32'",
 ]
 
 [dependency-groups]
 dev = [
+    "httpx>=0.28.1",
     "pytest>=9.1.1",
 ]

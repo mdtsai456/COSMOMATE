@@ -2,9 +2,8 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
-from fastapi.testclient import TestClient
 
-from tests.conftest import auth_header, login, primary_case_id
+from tests.conftest import TestClient, auth_header, login, primary_case_id
 
 MOODS = ("happy", "calm", "okay", "sad", "angry")
 
