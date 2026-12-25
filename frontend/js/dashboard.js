@@ -1,7 +1,7 @@
 import { achievementsSection, levelImage } from "./achievements.js";
 import { api, endSession, setError, submitOnce } from "./api.js";
 import { calendarCard, moveMonth } from "./calendar.js";
-import { loadCases, readAllNotifications, refreshUnread, selectCase } from "./data.js";
+import { loadCaseList, readAllNotifications, refreshUnread, selectCase } from "./data.js";
 import { formatTime } from "./dates.js";
 import { escapeHtml } from "./html.js";
 import {
@@ -256,6 +256,7 @@ function notificationItem(n) {
 
 /** Lists the notifications in the panel that is on the page when they arrive, if one is. */
 async function fillNotifications() {
+  const { user } = state;
   try {
     const items = await api("/notifications");
     const panel = document.getElementById("notif-panel");
@@ -266,7 +267,8 @@ async function fillNotifications() {
     });
     panel.querySelector("#mark-all-read").hidden = items.every((n) => n.is_read);
   } catch (err) {
-    setError(err.message);
+    // Signed out meanwhile, there is nobody to tell.
+    if (state.user === user) setError(err.message);
   }
 }
 
@@ -466,13 +468,12 @@ window.addEventListener("popstate", ({ state: place }) => {
 
 /**
  * Shows another case, in `view` if one is given, after `markRead` if there is something to mark.
- * A failure leaves the page as it was, case and view, with the reason on it.
+ * Until the case has come the page stays as it is, case and view, and a failure leaves it so,
+ * with the reason on it. An asking that is awaited no more ends without a word, whatever became
+ * of it: the user asked for another case since, or left.
  */
 async function showCase(caseId, { view = state.view, markRead } = {}) {
-  const { user, view: viewBefore } = state;
-  // A case created since the page was loaded is not among the cases yet.
-  const known = state.cases.some((c) => c.case_id === caseId);
-  state.view = view;
+  const viewNow = state.view;
   setError("");
   // A page that waits already has been waiting since the case before this one was asked for.
   if (!awaited) {
@@ -486,14 +487,17 @@ async function showCase(caseId, { view = state.view, markRead } = {}) {
   markWaiting();
   try {
     await markRead?.();
-    // Signed out meanwhile: there is nobody to select the case for.
-    if (state.user !== user) return;
+    // A case created since the page was loaded is not among the cases yet.
+    const known = state.cases.some((c) => c.case_id === caseId);
+    if (awaited === asking && !known) await loadCaseList();
+    if (awaited !== asking) return;
     resetTaskList();
-    await Promise.all([known ? selectCase(caseId) : loadCases(caseId), refreshUnread()]);
+    await Promise.all([selectCase(caseId), refreshUnread()]);
+    if (awaited !== asking) return;
+    // The case came, and its view with it, unless the user chose another view meanwhile.
+    if (state.view === viewNow) state.view = view;
   } catch (err) {
-    if (state.user !== user) return;
-    // The case did not come, so neither does its view, unless the user chose another since.
-    if (state.view === view) state.view = viewBefore;
+    if (awaited !== asking) return;
     setError(err.message);
   } finally {
     if (awaited === asking) waitNoMore();

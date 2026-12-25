@@ -22,6 +22,8 @@ export function isHere(entry) {
  * `overlaid` tells that a dialog or the notifications are still open over the page.
  */
 export function recordPlace(overlaid = false) {
+  // A case that is still on its way is no place yet: the page shows the one before.
+  if (state.selectedCaseId !== state.tasksCaseId) return;
   const place = { view: state.view, caseId: state.selectedCaseId };
   const entry = history.state;
   if (place.caseId) localStorage.setItem(CASE_KEY, place.caseId);

@@ -10,9 +10,14 @@ export async function loadSession(caseId) {
   tasksDue = false;
 }
 
+/** The user's cases, the newest first. */
+export async function loadCaseList() {
+  state.cases = await api("/cases");
+}
+
 /** The user's cases. `selected` is the one shown if it is among them, or else the newest. */
 export async function loadCases(selected = state.selectedCaseId) {
-  state.cases = await api("/cases");
+  await loadCaseList();
   const found = state.cases.some((c) => c.case_id === selected);
   await selectCase(found ? selected : (state.cases[0]?.case_id ?? null));
 }

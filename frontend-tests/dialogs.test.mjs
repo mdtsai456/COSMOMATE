@@ -175,6 +175,19 @@ test("a dialog that closed before its answer came leaves the message to the page
   assert.equal(closed.error.textContent, "");
 });
 
+test("a request that fails after the user signed out is told to nobody", async () => {
+  const there = page({ login: true });
+  state.user = { role: "Expert" };
+
+  await submitOnce(button(), async () => {
+    clearSession();
+    throw new Error("無法連線");
+  });
+
+  assert.equal(there.login.textContent, "");
+  assert.equal(there.toast.textContent, "");
+});
+
 test("a login is answered in its form, where the message stays", () => {
   const there = page({ login: true });
 
@@ -267,17 +280,19 @@ test("a dialog for a new case stays whichever case comes to be selected", async 
   assert.equal(opened.form.elements.case_name.value, "Case-S004");
 });
 
-test("a case that was created closes its dialog, also when its tasks do not come", async () => {
+test("a case that was created is listed and closes its dialog, whatever comes after", async () => {
   const there = page();
   const asked = [];
+  // The lists of users come. After the case is created, nothing does.
   globalThis.fetch = async (path, { method }) => {
     asked.push(`${method} ${path}`);
-    if (path.endsWith("/tasks")) throw new TypeError("Failed to fetch");
-    const cases = { POST: { case_id: 9 }, GET: [{ case_id: 1 }, { case_id: 9 }] };
-    return new Response(JSON.stringify(path === "/cases" ? cases[method] : []));
+    if (method === "POST") return new Response(JSON.stringify({ case_id: 9 }));
+    if (asked.includes("POST /cases")) throw new TypeError("Failed to fetch");
+    return new Response("[]");
   };
   let drawn = 0;
-  Object.assign(state, { selectedCaseId: 1, tasksCaseId: 1, tasks: [{ task_id: 3 }] });
+  const known = { cases: [{ case_id: 1 }], selectedCaseId: 1, tasksCaseId: 1 };
+  Object.assign(state, known, { tasks: [{ task_id: 3 }] });
   await openNewCase(() => (drawn += 1));
   const opened = there.dialog;
 
@@ -285,7 +300,8 @@ test("a case that was created closes its dialog, also when its tasks do not come
   await answered(opened.button);
 
   assert.equal(asked.includes("POST /cases"), true);
-  assert.equal(state.cases.length, 2, "the page lists the new case");
+  assert.deepEqual(state.cases, [{ case_id: 9 }, { case_id: 1 }], "the new case is listed first");
+  assert.equal(asked.includes("GET /cases"), false, "without asking for the list again");
   assert.equal(state.selectedCaseId, 1, "and still shows the one whose tasks it has");
   assert.deepEqual(state.tasks, [{ task_id: 3 }]);
   assert.equal(there.dialog, null);

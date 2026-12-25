@@ -22,6 +22,9 @@ globalThis.history = {
 const { enterOverlay, lastPlace, recordPlace } = await import("../frontend/js/place.js");
 const { clearSession, state } = await import("../frontend/js/state.js");
 
+/** A case is where the user is once its tasks have come. */
+const arrive = (caseId) => Object.assign(state, { selectedCaseId: caseId, tasksCaseId: caseId });
+
 beforeEach(() => {
   stored.clear();
   entries = [null];
@@ -29,7 +32,7 @@ beforeEach(() => {
 });
 
 test("the first place fills the entry the page opened in; each later one adds an entry", () => {
-  state.selectedCaseId = 1;
+  arrive(1);
   recordPlace();
   assert.deepEqual(entries, [{ view: "open", caseId: 1 }]);
 
@@ -38,7 +41,7 @@ test("the first place fills the entry the page opened in; each later one adds an
 
   state.view = "history";
   recordPlace();
-  state.selectedCaseId = 2;
+  arrive(2);
   recordPlace();
   assert.deepEqual(entries.slice(1), [
     { view: "history", caseId: 1 },
@@ -49,7 +52,7 @@ test("the first place fills the entry the page opened in; each later one adds an
 test("a reload opens where the tab was; a new visit opens the case last looked at", () => {
   assert.deepEqual(lastPlace(), { view: "open", caseId: null });
 
-  state.selectedCaseId = 3;
+  arrive(3);
   state.view = "status";
   recordPlace();
   assert.deepEqual(lastPlace(), { view: "status", caseId: 3 });
@@ -60,7 +63,7 @@ test("a reload opens where the tab was; a new visit opens the case last looked a
 });
 
 test("an overlay is one step, which the next overlay or the next place takes over", () => {
-  state.selectedCaseId = 1;
+  arrive(1);
   recordPlace();
   const place = { view: "open", caseId: 1 };
   const step = { ...place, overlay: true };
@@ -72,22 +75,37 @@ test("an overlay is one step, which the next overlay or the next place takes ove
   enterOverlay(); // The next one opens on the step left behind.
   assert.deepEqual(entries, [place, step]);
 
-  state.selectedCaseId = 2;
+  arrive(2);
   recordPlace(); // The page moved on.
   assert.deepEqual(entries, [place, { view: "open", caseId: 2 }]);
 });
 
 test("an overlay still open when the page moves on keeps a step on top of the new place", () => {
-  state.selectedCaseId = 1;
+  arrive(1);
   recordPlace();
   enterOverlay();
 
   // Another case arrives under a dialog that was opened while it was on its way.
-  state.selectedCaseId = 2;
+  arrive(2);
   recordPlace(true);
   const arrived = { view: "open", caseId: 2 };
   assert.deepEqual(entries, [{ view: "open", caseId: 1 }, arrived, { ...arrived, overlay: true }]);
 
   recordPlace(true);
   assert.equal(entries.length, 3, "drawing the same place again under it adds nothing");
+});
+
+test("a case that is still on its way is no place yet", () => {
+  arrive(1);
+  recordPlace();
+
+  // Selected, and the page is drawn again before its tasks have come.
+  state.selectedCaseId = 2;
+  recordPlace();
+  assert.deepEqual(entries, [{ view: "open", caseId: 1 }]);
+  assert.equal(stored.get("pcp_case"), "1", "nor is it the case last looked at");
+
+  arrive(2);
+  recordPlace();
+  assert.deepEqual(entries.at(-1), { view: "open", caseId: 2 });
 });

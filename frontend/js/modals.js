@@ -1,5 +1,5 @@
 import { api, setError, submitOnce } from "./api.js";
-import { changeTasks, loadCases, recountUnread } from "./data.js";
+import { changeTasks, recountUnread, selectCase } from "./data.js";
 import { todayKey } from "./dates.js";
 import { escapeHtml } from "./html.js";
 import { enterOverlay } from "./place.js";
@@ -144,10 +144,12 @@ export async function openNewCase(onSaved) {
           case_name: case_name.value.trim() || null,
         },
       });
-      // The case is there now, whether or not its tasks come: the dialog has done its work, and
-      // the page lists the case. What fails from here on is told on the page.
+      // The case is there now, and the answer is the case as the list of cases holds it: it
+      // goes first among them, as the newest. Whether or not its tasks come, the dialog has
+      // done its work, and what fails from here on is told on the page.
+      state.cases = [created, ...state.cases];
       try {
-        await loadCases(created.case_id);
+        await selectCase(created.case_id);
       } finally {
         shut(dialog);
         onSaved();

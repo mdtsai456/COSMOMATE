@@ -57,15 +57,19 @@ export function setError(message, within) {
   if (message) toastTimer = setTimeout(() => toast.replaceChildren(), TOAST_MS);
 }
 
-/** Run a button's request, ignoring further clicks until it settles. */
+/**
+ * Run a button's request, ignoring further clicks until it settles. What fails after the user
+ * signed out is told to nobody: the login form is on screen then.
+ */
 export async function submitOnce(button, request) {
   if (button.disabled) return;
+  const { user } = state;
   button.disabled = true;
   setError("", button);
   try {
     await request();
   } catch (err) {
-    setError(err.message, button);
+    if (state.user === user) setError(err.message, button);
   } finally {
     button.disabled = false;
   }

@@ -267,11 +267,13 @@ const ACTIONS = {
     });
   },
   delete: (taskId, button, onSaved) => {
-    const { title } = state.tasks.find((t) => t.task_id === taskId);
+    const task = state.tasks.find((t) => t.task_id === taskId);
+    // Someone else deleted it, and the page has not been drawn since. Now it is.
+    if (!task) return onSaved();
     const next = neighbour(button);
     confirmDelete({
       title: "刪除這個任務？",
-      body: `「${title}」和它的留言會一併刪除，無法復原。`,
+      body: `「${task.title}」和它的留言會一併刪除，無法復原。`,
       action: "刪除任務",
       run: async (close) => {
         // The dialog goes before the page is drawn, also when the task turns out to be gone.
@@ -320,7 +322,7 @@ async function loadComments(taskId, onSaved) {
  * button shows it, and pressing it again asks for nothing more.
  */
 async function toggleComments(taskId, _button, onSaved) {
-  const wanted = state.commentWantedId;
+  const { user, commentWantedId: wanted } = state;
   if (state.commentTaskId === taskId) {
     closeComments();
     // Closing the open thread leaves another one that is on its way wanted.
@@ -339,7 +341,8 @@ async function toggleComments(taskId, _button, onSaved) {
     // The thread that is open, if any, is the one wanted again.
     if (state.commentWantedId === taskId) state.commentWantedId = state.commentTaskId;
     renderTaskBoards();
-    setError(err.message);
+    // Signed out meanwhile, there is nobody to tell.
+    if (state.user === user) setError(err.message);
   }
 }
 

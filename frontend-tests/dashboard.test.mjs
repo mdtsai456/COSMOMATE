@@ -24,12 +24,15 @@ const element = () => ({
   },
   setAttribute() {},
   replaceChildren() {},
+  focus() {},
+  contains: () => false,
   querySelector: () => null,
 });
 
 /**
- * The page. Drawing it puts a new body, menu of cases and panel of notifications in the place
- * of the ones before, as a browser does. `html` is what was drawn last.
+ * The page. Drawing it puts a new body, menu of cases, bell and panel of notifications in the
+ * place of the ones before, as a browser does, and boards for the tasks if the view has them.
+ * `html` is what was drawn last, and `drawn` how often the page was.
  */
 const toast = {
   textContent: "",
@@ -37,10 +40,13 @@ const toast = {
     this.textContent = "";
   },
 };
-const there = { toast, heard: {} };
+const there = { toast, heard: {}, drawn: 0 };
 const app = {
   set innerHTML(html) {
-    Object.assign(there, { html, body: element(), menu: element(), panel: element() });
+    const drawnFor = /data-drawn-for="(\w+)"/.exec(html)?.[1];
+    const boards = drawnFor ? Object.assign(element(), { dataset: { drawnFor } }) : null;
+    const fresh = { body: element(), menu: element(), bell: element(), panel: element(), boards };
+    Object.assign(there, fresh, { html, drawn: there.drawn + 1 });
   },
 };
 
@@ -71,7 +77,8 @@ globalThis.document = {
       "modal-root": element(),
       "case-select": there.menu,
       "notif-panel": there.panel,
-      "notif-btn": element(),
+      "notif-btn": there.bell,
+      "task-boards": there.boards,
     })[id] ?? null,
   querySelector: (asked) => (asked === ".dash-body" ? there.body : null),
   querySelectorAll: () => [],
@@ -122,6 +129,7 @@ const openNotificationOf = (caseId) => {
 const TASKS_OF_1 = "/cases/1/tasks";
 const TASKS_OF_3 = "/cases/3/tasks";
 const READ = "/notifications/read";
+const NOTIFICATIONS = "/notifications";
 
 /** An expert with three cases looks at the second one, in `view`. */
 function lookAt(view) {
@@ -158,6 +166,8 @@ test("a case that comes is shown in the view that was asked for", async () => {
   const tasks = server(TASKS_OF_1);
 
   goBackTo({ view: "open", caseId: 1 });
+  await settled();
+  assert.equal(state.view, "history", "until then the page is in the view it shows");
   await tasks.letGo(TASKS_OF_1);
 
   assert.deepEqual(shown(), { view: "open", caseId: 1 });
@@ -209,12 +219,23 @@ test("a view chosen while the case was on its way stays when the case fails to c
   assert.deepEqual(shown(), { view: "status", caseId: 2 });
 });
 
+test("a view chosen while the case was on its way stays when the case comes, too", async () => {
+  lookAt("history");
+  const tasks = server(TASKS_OF_1);
+
+  goBackTo({ view: "open", caseId: 1 });
+  state.view = "status";
+  await tasks.letGo(TASKS_OF_1);
+
+  assert.deepEqual(shown(), { view: "status", caseId: 1 });
+});
+
 test("nothing is done for a user who signed out while a notification was marked read", async () => {
   lookAt("history");
   const read = server(READ);
 
   openNotificationOf(1);
-  clearSession();
+  signOut();
   await read.letGo(READ);
 
   assert.equal(read.asked.includes(TASKS_OF_1), false, "no case is asked for as nobody");
@@ -229,7 +250,7 @@ test("a case that fails to come for a user who signed out is told to nobody", as
 
   goBackTo({ view: "open", caseId: 1 });
   await settled();
-  clearSession();
+  signOut();
   await tasks.fail(TASKS_OF_1);
 
   assert.equal(there.toast.textContent, "");
@@ -285,6 +306,7 @@ test("a case that came is not kept waiting by one that was asked for before it",
   const tasks = server(TASKS_OF_1);
 
   choose(1);
+  await settled();
   mock.timers.tick(SLOW_MS);
   choose(3);
   await settled();
@@ -303,6 +325,7 @@ test("the page waits for the case asked for last when one before it ends first",
 
   // The page has been waiting since the first was asked for, and dims by that.
   choose(1);
+  await settled();
   mock.timers.tick(SLOW_MS - 1);
   choose(3);
   mock.timers.tick(1);
@@ -329,4 +352,106 @@ test("a user who signs in does not wait for a case the one before asked for", as
   await tasks.fail(TASKS_OF_1);
   assert.deepEqual([...there.body.marks], []);
   assert.equal(there.toast.textContent, "");
+});
+
+test("a case asked for after another comes in the view the page was in", async () => {
+  lookAt("history");
+  const tasks = server(TASKS_OF_1);
+
+  goBackTo({ view: "open", caseId: 1 });
+  await settled();
+  choose(3);
+  await settled();
+  assert.deepEqual(shown(), { view: "history", caseId: 3 });
+
+  // The one before it ends without a word, whatever became of it.
+  await tasks.fail(TASKS_OF_1);
+  assert.deepEqual(shown(), { view: "history", caseId: 3 });
+  assert.match(there.html, /data-drawn-for="history"/);
+  assert.equal(there.toast.textContent, "");
+});
+
+test("a case asked for after another, and failing, leaves the page as it was", async () => {
+  lookAt("history");
+  const tasks = server(TASKS_OF_1, TASKS_OF_3);
+
+  goBackTo({ view: "open", caseId: 1 });
+  await settled();
+  choose(3);
+  await tasks.fail(TASKS_OF_3);
+
+  assert.deepEqual(shown(), { view: "history", caseId: 2 });
+  assert.equal(there.toast.textContent, OFFLINE);
+  await tasks.letGo(TASKS_OF_1);
+  assert.deepEqual(shown(), { view: "history", caseId: 2 });
+});
+
+test("a notification does not take the user from a case chosen after it", async () => {
+  lookAt("open");
+  const read = server(READ);
+
+  openNotificationOf(1);
+  await settled();
+  choose(3);
+  await read.letGo(READ);
+
+  assert.equal(state.selectedCaseId, 3);
+  assert.equal(read.asked.includes(TASKS_OF_1), false, "its case is not asked for");
+});
+
+test("a case that is not among the cases yet is looked up, and then shown", async () => {
+  lookAt("history");
+  const cases = [...state.cases, { case_id: 4, case_name: "Case 4", student_name: "學生" }];
+  const asked = [];
+  globalThis.fetch = async (path) => {
+    asked.push(path);
+    const answer = path === "/cases" ? cases : path.endsWith("count") ? { count: 0 } : [];
+    return new Response(JSON.stringify(answer));
+  };
+
+  openNotificationOf(4);
+  await settled();
+
+  assert.deepEqual(asked.slice(0, 2), [READ, "/cases"]);
+  assert.deepEqual(shown(), { view: "open", caseId: 4 });
+  assert.equal(state.cases.length, 4);
+});
+
+test("a case the user turns out not to have leaves the page as it was", async () => {
+  lookAt("history");
+  globalThis.fetch = async (path) => {
+    if (path === "/cases/4/tasks") {
+      return new Response(JSON.stringify({ detail: "找不到這個 Case" }), { status: 404 });
+    }
+    return new Response(JSON.stringify(path.endsWith("count") ? { count: 0 } : state.cases));
+  };
+
+  openNotificationOf(4);
+  await settled();
+
+  assert.deepEqual(shown(), { view: "history", caseId: 2 });
+  assert.equal(there.toast.textContent, "找不到這個 Case");
+});
+
+test("notifications that fail to come after the user signed out are told to nobody", async () => {
+  lookAt("open");
+  const list = server(NOTIFICATIONS);
+
+  there.bell.bound.click();
+  await settled();
+  signOut();
+  await list.fail(NOTIFICATIONS);
+
+  assert.equal(there.toast.textContent, "");
+});
+
+test("deleting a task that someone else deleted meanwhile draws the page again", () => {
+  lookAt("open");
+  const drawn = there.drawn;
+  // The task is still on the page, which was busy when the tasks without it arrived.
+  const button = { dataset: { action: "delete" }, closest: () => ({ dataset: { taskId: "9" } }) };
+
+  there.boards.bound.click({ target: { closest: () => button } });
+
+  assert.equal(there.drawn, drawn + 1);
 });
