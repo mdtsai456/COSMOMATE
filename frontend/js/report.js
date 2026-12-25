@@ -20,9 +20,9 @@ function difference(now, before) {
   return now == null || before == null ? null : now - before;
 }
 
-/** Share of tasks done, among those due on the given days or among all tasks. */
+/** Share of tasks done, among those due on the given days. */
 function completionRate(tasks, days) {
-  const due = days ? tasks.filter((t) => days.includes(deadlineKey(t.deadline))) : tasks;
+  const due = tasks.filter((t) => days.includes(deadlineKey(t.deadline)));
   return due.length ? due.filter(isDone).length / due.length : null;
 }
 
@@ -98,7 +98,7 @@ export function buildReport({ tasks, moods, days, today }) {
       ...m,
       share: scores.length ? scores.filter((n) => n === m.score).length / scores.length : 0,
     })),
-    taskRate: taskNow ?? completionRate(tasks),
+    taskRate: taskNow,
     taskDelta: difference(taskNow, completionRate(tasks, prevKeys)),
     dailyTasks: keys.map((key) => ({ key, pct: completionRate(tasks, [key]) })),
   };

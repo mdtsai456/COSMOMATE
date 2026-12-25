@@ -8,6 +8,7 @@ import {
   dueLabel,
   formatTime,
   shortDay,
+  todayKey,
 } from "../frontend/js/dates.js";
 
 test("a deadline is due on its day, and a task without one on none", () => {
@@ -24,14 +25,12 @@ test("a day is shown without leading zeros", () => {
   assert.equal(shortDay("2026-08-05"), "8/5");
 });
 
-test("server times are read as UTC", () => {
-  const local = new Date(Date.UTC(2026, 11, 23, 11, 27, 38));
-  const time = `${String(local.getHours()).padStart(2, "0")}:27`;
-  assert.ok(formatTime("2026-12-23 11:27:38").includes(time));
+test("server times are read as UTC and told in Taiwan's time", () => {
+  assert.ok(formatTime("2026-12-23 11:27:38").includes("19:27"));
 });
 
 test("a deadline reads as a person would say it", () => {
-  const noon = new Date(2026, 11, 24, 12, 0);
+  const noon = new Date("2026-12-24T12:00+08:00");
   assert.deepEqual(dueLabel("2026-12-24 18:00", noon), { text: "今天 18:00", state: "today" });
   assert.deepEqual(dueLabel("2026-12-25 09:30", noon), { text: "明天 09:30", state: "" });
   assert.deepEqual(dueLabel("2026-12-23 18:00", noon), { text: "昨天 18:00", state: "overdue" });
@@ -40,7 +39,7 @@ test("a deadline reads as a person would say it", () => {
 });
 
 test("a deadline is overdue from the minute after its time", () => {
-  const noon = new Date(2026, 11, 24, 12, 0);
+  const noon = new Date("2026-12-24T12:00+08:00");
   assert.equal(dueLabel("2026-12-24 11:59", noon).state, "overdue");
   assert.equal(dueLabel("2026-12-24 12:00", noon).state, "today");
 });
@@ -48,4 +47,16 @@ test("a deadline is overdue from the minute after its time", () => {
 test("a deadline fills a date-and-time field", () => {
   assert.equal(deadlineInputValue("2026-12-24 09:05"), "2026-12-24T09:05");
   assert.equal(deadlineInputValue(null), "");
+});
+
+test("it is the day and the hour it is in Taiwan, wherever the device is", () => {
+  const { TZ } = process.env;
+  const late = new Date("2026-12-24T23:30+08:00");
+  for (const zone of ["Asia/Taipei", "Asia/Tokyo", "America/Los_Angeles", "UTC"]) {
+    process.env.TZ = zone;
+    assert.equal(todayKey(late), "2026-12-24", zone);
+    assert.deepEqual(dueLabel("2026-12-24 23:45", late), { text: "今天 23:45", state: "today" }, zone);
+  }
+  if (TZ === undefined) delete process.env.TZ;
+  else process.env.TZ = TZ;
 });

@@ -23,7 +23,7 @@ import {
   state,
 } from "./state.js";
 import { statusSection } from "./status.js";
-import { bindTaskBoards, revealTask, taskBoards, timeOnPage } from "./task-board.js";
+import { bindTaskBoards, revealTask, revealThread, taskBoards, timeOnPage } from "./task-board.js";
 
 /** The pages of the dashboard. `count` is the number shown beside the name, if any. */
 const VIEWS = {
@@ -214,7 +214,6 @@ function sidebar(stats) {
 }
 
 function topBar() {
-  const { unreadCount } = state;
   return `
     <header class="dash-top">
       <img class="dash-logo" src="/img/logo.webp" alt="COSMOMATE" width="158" height="28" />
@@ -223,7 +222,7 @@ function topBar() {
         <span class="dash-user-name">${escapeHtml(state.user.display_name)}</span>
         <span class="role-pill">${ROLE_NAMES[state.user.role]}</span>
         <button type="button" class="icon-btn" id="notif-btn" aria-expanded="false"
-          aria-controls="notif-panel" aria-label="${unreadCount ? `通知，${unreadCount} 則未讀` : "通知"}">
+          aria-controls="notif-panel" aria-label="${bellLabel()}">
           ${icon(`<path d="M6 9a6 6 0 1 1 12 0c0 7 3 7 3 9H3c0-2 3-2 3-9"/><path d="M10 20a2 2 0 0 0 4 0"/>`)}
           ${unreadBadge()}
         </button>
@@ -259,6 +258,8 @@ function casePicker() {
     </div>`;
 }
 
+const bellLabel = () => (state.unreadCount ? `通知，${state.unreadCount} 則未讀` : "通知");
+
 function unreadBadge() {
   if (!state.unreadCount) return "";
   return `<span class="badge">${state.unreadCount > 99 ? "99+" : state.unreadCount}</span>`;
@@ -267,16 +268,21 @@ function unreadBadge() {
 /** Updates the bell alone, for when the rest of the page must stay as it is. */
 export function paintUnreadBadge() {
   const bell = document.getElementById("notif-btn");
-  bell?.querySelector(".badge")?.remove();
-  bell?.insertAdjacentHTML("beforeend", unreadBadge());
+  if (!bell) return;
+  bell.querySelector(".badge")?.remove();
+  bell.insertAdjacentHTML("beforeend", unreadBadge());
+  bell.setAttribute("aria-label", bellLabel());
 }
+
+const NEWS = { task_assigned: "新任務指派", task_completed: "任務已完成", task_commented: "新留言" };
 
 function notificationItem(n) {
   return `
     <li>
       <button type="button" class="notif-item${n.is_read ? "" : " unread"}"
-        data-notif-id="${n.notification_id}" data-case-id="${n.case_id}" data-task="${n.task_id}">
-        <span>${n.type === "task_completed" ? "任務已完成" : "新任務指派"}：${escapeHtml(n.task_title)}${
+        data-notif-id="${n.notification_id}" data-case-id="${n.case_id}" data-task="${n.task_id}"
+        data-type="${n.type}">
+        <span>${NEWS[n.type]}：${escapeHtml(n.task_title)}${
           n.task_count > 1 ? `（共 ${n.task_count} 個）` : ""
         }</span>
         <small>${escapeHtml(n.actor_name)}（${ROLE_NAMES[n.actor_role]}）${formatTime(n.created_at)}</small>
@@ -561,10 +567,13 @@ async function showCase(caseId, { view = state.view, markRead } = {}) {
   renderApp();
 }
 
-/** Opening a notification marks it read and shows the task it is about. */
-async function openNotification({ notifId, caseId, task }) {
+/** Opening a notification marks it read and shows the task it is about, or its comments. */
+async function openNotification({ notifId, caseId, task, type }) {
   showNotifications(false);
   const read = { method: "POST", body: { ids: [Number(notifId)] } };
   await showCase(Number(caseId), { view: "open", markRead: () => api("/notifications/read", read) });
-  revealTask(Number(task));
+  // The user may have gone on to another case, while the tasks here are still those of this one.
+  if (state.selectedCaseId !== Number(caseId)) return;
+  if (type === "task_commented") revealThread(Number(task), renderApp);
+  else revealTask(Number(task));
 }

@@ -34,7 +34,7 @@ Login (JWT)
 
 - 服務需設定環境變數 `WATCH_DEVICE_KEY`，未設定時端點回 503。請使用 32 字元以上的隨機字串，例如 `python -c "import secrets; print(secrets.token_urlsafe(32))"` 的輸出。
 - 所有手錶共用同一把金鑰，持有金鑰即可讀取每位學生的任務名稱與時間。手錶遺失時請更換 `WATCH_DEVICE_KEY` 並更新其餘手錶。
-- 金鑰錯誤的請求會在服務日誌留下 `Watch credential rejected` 與來源位址。
+- 金鑰錯誤的請求會在服務日誌留下 `Watch credential rejected` 與來源位址（Railway 提供的 `X-Real-IP`，以及實際連線的位址）。
 - 回傳未完成且尚未截止的任務，`notify_at` 為截止前 5 分鐘（UTC）；已進入最後 5 分鐘的任務以當下時間回傳。
 - 學生沒有提醒時回 200 與空陣列；學生不存在或已停用時回 404。
 
@@ -85,7 +85,7 @@ API 文件：http://127.0.0.1:8000/docs
 - `img/`：所有圖片（WebP，已裁成畫面上實際使用的大小）
 - `fonts/`：依 `unicode-range` 切成一百多份的字型，瀏覽器只下載畫面用到的字。介面本身的用字（前端文案、後端訊息、示範資料）集中在一份約 80 KB 的檔案，所以示範帳號的整個儀表板只需要這一份；其餘各份列在 `swei-gothic.css`，由 `app.js` 載入，不會擋住畫面，也只在使用者輸入了其他字時才下載
 
-登入後為儀表板：左側切換檢視（任務清單；Expert 與 Parent 另有歷史紀錄，Expert 還有狀態追蹤，Student 則有達成成就）、完成度與月曆、任務列表、通知鈴鐺紅點；點通知會切到該 Case 並捲到那一筆任務。寬度不足時左側導覽會縮成圖示列，手機上則移到畫面底部。Expert 可用 Case 選單旁的「＋」新增 Case（綁定 Student + Parent）；Expert／Parent 可指派任務。任務清單依時間分成逾期、今天、沒有期限、之後與已完成；完成度只計算到今天為止的任務。點月曆上有任務的日期，清單只顯示那一天的任務。
+登入後為儀表板：左側切換檢視（任務清單；Expert 與 Parent 另有歷史紀錄，Expert 還有狀態追蹤，Student 則有達成成就）、完成度與月曆、任務列表、通知鈴鐺紅點；點通知會切到該 Case 並捲到那一筆任務，留言的通知還會打開留言。寬度不足時左側導覽會縮成圖示列，手機上則移到畫面底部。Expert 可用 Case 選單旁的「＋」新增 Case（綁定 Student + Parent）；Expert／Parent 可指派任務。任務清單依時間分成今天、逾期、沒有期限、之後與已完成，逾期超過三筆時先收合；畫面寬度在 1100px 以下時，任務清單排在完成度與月曆之前。日期一律以台灣時間計算，與裝置的時區無關。完成度只計算到今天為止的任務。點月曆上有任務的日期，清單只顯示那一天的任務。
 
 頁面不載入任何外部網站的資源，回應帶有對應的 Content-Security-Policy。字型檔以內容雜湊命名並長期快取，其餘檔案每次都向伺服器確認是否更新；文字類回應以 gzip 壓縮。
 
@@ -137,8 +137,8 @@ uv run tools/slice_font.py --all
 | DELETE | `/tasks/{id}` | **僅當初指派人**刪除任務 |
 | POST | `/tasks/{id}/complete` | Student 標記完成；會通知 Expert 與 Parent |
 | DELETE | `/tasks/{id}/complete` | Student 復原完成；該次完成的通知一併收回 |
-| GET | `/tasks/{id}/comments` | 任務留言；讀取後視為已讀 |
-| POST | `/tasks/{id}/comments` | Parent／Expert 留言或回覆主留言 |
+| GET | `/tasks/{id}/comments` | 任務留言；讀取後留言與它的通知都視為已讀 |
+| POST | `/tasks/{id}/comments` | Parent／Expert 留言或回覆主留言；會通知本案其他人，同一個任務只保留最新一則 |
 | GET | `/notifications` | 目前使用者通知（可 `?unread_only=true`） |
 | GET | `/notifications/unread-count` | 未讀數量（紅點） |
 | POST | `/notifications/read` | 標記已讀（`{ "ids": [...] }` 或 `{}` 全部） |

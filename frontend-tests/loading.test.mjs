@@ -13,6 +13,7 @@ const {
   keepComments,
   loadCases,
   loadNews,
+  refreshThread,
   loadTasks,
   selectCase,
 } = await import("../frontend/js/data.js");
@@ -324,13 +325,19 @@ test("new comments come into the thread that is open", async () => {
   const task = { task_id: 7, comment_count: 2, unread_comment_count: 2 };
   const there = server({ revision: 5, tasks: [task], comments: thread });
 
+  // The news alone leaves them unread: the page may be unable to show them yet.
   await loadNews();
+  assert.equal(there.asked.includes("comments"), false);
+  assert.equal(state.tasks[0].unread_comment_count, 2);
+
+  assert.equal(await refreshThread(), true);
   assert.deepEqual(state.comments, thread);
   assert.equal(state.tasks[0].unread_comment_count, 0);
 
   // Another change leaves the thread as it is: it has the comments already.
   Object.assign(there, { revision: 6, asked: [] });
   await loadNews();
+  assert.equal(await refreshThread(), false);
   assert.equal(there.asked.includes("comments"), false);
 });
 

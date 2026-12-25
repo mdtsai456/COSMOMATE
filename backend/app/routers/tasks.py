@@ -9,7 +9,7 @@ from app.access import require_assigned_task, require_role, require_task
 from app.auth import CurrentUser
 from app.cases import keep_done_count, record_change
 from app.db import Database
-from app.notifications import hand_on_assignment_news, notify_case
+from app.notifications import hand_on_assignment_news, notify_case, notify_comment
 from app.schemas import CommentCreateRequest, CommentOut, Id, TaskOut, TaskUpdateRequest
 from app.tasks import fetch_task
 
@@ -115,6 +115,7 @@ def _fetch_comments(conn: sqlite3.Connection, task_id: int) -> dict[int, dict[st
 
 
 def _mark_comments_read(conn: sqlite3.Connection, task_id: int, user_id: int) -> None:
+    """Also marks what told the user of them, so the bell does not ask for them again."""
     conn.execute(
         """
         INSERT INTO task_comment_reads (user_id, task_id, last_read_comment_id)
@@ -125,6 +126,13 @@ def _mark_comments_read(conn: sqlite3.Connection, task_id: int, user_id: int) ->
             last_read_comment_id = excluded.last_read_comment_id
         """,
         (user_id, task_id, task_id),
+    )
+    conn.execute(
+        """
+        UPDATE notifications SET is_read = 1
+        WHERE user_id = ? AND task_id = ? AND type = 'task_commented' AND is_read = 0
+        """,
+        (user_id, task_id),
     )
 
 
@@ -162,6 +170,7 @@ def create_comment(
         (task_id, body.parent_comment_id, user["user_id"], body.content),
     )
     _mark_comments_read(conn, task_id, user["user_id"])
+    notify_comment(conn, task, task_id, user["user_id"])
     record_change(conn, task["case_id"])
     conn.commit()
     return _fetch_comments(conn, task_id)[created.lastrowid]

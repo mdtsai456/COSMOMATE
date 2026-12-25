@@ -88,10 +88,47 @@ def _drop_what_nothing_reads(conn: sqlite3.Connection) -> None:
         conn.execute(f"DROP INDEX IF EXISTS idx_{index}")
 
 
+def _tell_of_comments(conn: sqlite3.Connection) -> None:
+    """Which kinds of notification there are is a CHECK, which only a new table can change."""
+    for view in ("v_case_details", "v_task_details"):
+        conn.execute(f"DROP VIEW IF EXISTS {view}")
+    conn.execute("ALTER TABLE cases DROP COLUMN updated_at")
+    conn.execute(
+        """
+        CREATE TABLE notifications_next (
+            notification_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id         INTEGER NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+            type            TEXT NOT NULL
+                            CHECK (type IN ('task_assigned', 'task_completed', 'task_commented')),
+            task_id         INTEGER NOT NULL REFERENCES tasks(task_id) ON DELETE CASCADE,
+            case_id         INTEGER NOT NULL REFERENCES cases(case_id) ON DELETE CASCADE,
+            actor_id        INTEGER NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+            is_read         INTEGER NOT NULL DEFAULT 0 CHECK (is_read IN (0, 1)),
+            created_at      TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+        """
+    )
+    columns = "notification_id, user_id, type, task_id, case_id, actor_id, is_read, created_at"
+    # A row about something deleted by hand, without the foreign keys on, would stop the change.
+    conn.execute(
+        f"""
+        INSERT INTO notifications_next ({columns})
+        SELECT {columns} FROM notifications
+        WHERE user_id IN (SELECT user_id FROM users)
+          AND actor_id IN (SELECT user_id FROM users)
+          AND task_id IN (SELECT task_id FROM tasks)
+          AND case_id IN (SELECT case_id FROM cases)
+        """
+    )
+    conn.execute("DROP TABLE notifications")
+    conn.execute("ALTER TABLE notifications_next RENAME TO notifications")
+
+
 STEPS = [
     _count_changes_and_finished_tasks,
     _keep_deadlines_in_one_format,
     _drop_what_nothing_reads,
+    _tell_of_comments,
 ]
 
 
@@ -100,7 +137,7 @@ def _steps_taken(conn: sqlite3.Connection) -> int:
 
 
 def _keep_copy(conn: sqlite3.Connection) -> None:
-    """Copies "app.db" to "app.before-3.db", after the number of steps it is about to have."""
+    """Copies "app.db" to "app.before-4.db", after the number of steps it is about to have."""
     path = Path(conn.execute("PRAGMA database_list").fetchone()["file"])
     copy = path.with_suffix(f".before-{len(STEPS)}{path.suffix}")
     if copy.exists():

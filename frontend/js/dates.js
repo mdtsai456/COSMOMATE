@@ -1,4 +1,7 @@
-/** Dates are compared as local "YYYY-MM-DD" keys. */
+/**
+ * Dates are compared as "YYYY-MM-DD" keys. The people using the app live in Taiwan and the server
+ * keeps deadlines in Taiwan's time, so that is what "now" means, wherever the device thinks it is.
+ */
 
 const pad = (n) => String(n).padStart(2, "0");
 
@@ -8,11 +11,16 @@ export function dateKey(date) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
-export function todayKey() {
-  return dateKey(new Date());
-}
+const TAIWAN_AHEAD_MS = 8 * 3_600_000;
 
-const fromKey = (key) => {
+/** What a clock in Taiwan shows, as the server writes a deadline: "2026-12-26 18:00". */
+const taiwanClock = (now) =>
+  new Date(now.getTime() + TAIWAN_AHEAD_MS).toISOString().slice(0, 16).replace("T", " ");
+
+export const todayKey = (now = new Date()) => taiwanClock(now).slice(0, 10);
+
+/** The start of a day, for counting days and naming them. */
+export const fromKey = (key) => {
   const [y, m, d] = key.split("-").map(Number);
   return new Date(y, m - 1, d);
 };
@@ -44,14 +52,14 @@ const NEARBY = { "-1": "昨天", 0: "今天", 1: "明天" };
  */
 export function dueLabel(deadline, now = new Date()) {
   const [day, time] = deadline.split(" ");
-  const today = dateKey(now);
+  const clock = taiwanClock(now);
+  const today = todayKey(now);
   const date = fromKey(day);
   const nearby = NEARBY[Math.round((date - fromKey(today)) / 86_400_000)];
-  const year = date.getFullYear() === now.getFullYear() ? "" : `${date.getFullYear()}/`;
-  const passed = deadline < `${today} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  const year = day.slice(0, 4) === today.slice(0, 4) ? "" : `${date.getFullYear()}/`;
   return {
     text: `${nearby ? `${nearby} ` : `${year}${dayLabel(day)}`}${time}`,
-    state: passed ? "overdue" : day === today ? "today" : "",
+    state: deadline < clock ? "overdue" : day === today ? "today" : "",
   };
 }
 
@@ -63,6 +71,7 @@ export function formatTime(utc) {
   return new Date(`${utc.replace(" ", "T")}Z`).toLocaleString("zh-TW", {
     dateStyle: "short",
     timeStyle: "short",
+    timeZone: "Asia/Taipei",
     hourCycle: "h23",
   });
 }

@@ -9,6 +9,7 @@ const { calendarCard, moveMonth } = await import("../frontend/js/calendar.js");
 const { commentPanel } = await import("../frontend/js/comments.js");
 const { moodCard } = await import("../frontend/js/mood-card.js");
 const { todayKey } = await import("../frontend/js/dates.js");
+const { statusSection } = await import("../frontend/js/status.js");
 const { clearSession, state } = await import("../frontend/js/state.js");
 
 const comment = {
@@ -72,9 +73,21 @@ test("an unsaved mood note survives rendering again, but not switching case", ()
   state.moods = [{ entry_date: todayKey(), mood: "calm", note: "已儲存" }];
   assert.match(moodCard(), />已儲存<\/textarea>/);
 
-  state.moodNote = "打到一半";
+  assert.match(moodCard(), /role="status">已儲存<\/span>[^]*id="mood-save"[^>]* disabled>/);
+
+  state.moodDraft = { caseId: 1, day: todayKey(), mood: "calm", note: "打到一半" };
+  assert.match(moodCard(), /role="status">尚未儲存<\/span>/);
+  assert.doesNotMatch(moodCard(), / disabled>/);
   assert.match(moodCard(), />打到一半<\/textarea>/);
 
   state.selectedCaseId = 2;
   assert.match(moodCard(), />已儲存<\/textarea>/);
+});
+
+test("a day on which nothing was done has a bar, and a day without tasks has none", () => {
+  state.cases = [{ case_id: 1, case_name: "Case", student_name: "學生" }];
+  state.tasks = [{ deadline: `${todayKey()} 18:00`, is_done: 0 }];
+  const bars = statusSection().match(/<rect [^>]*>/g);
+  assert.equal(bars.length, 1);
+  assert.match(bars[0], /height="3"/);
 });

@@ -130,8 +130,8 @@ def test_watch_tells_a_student_without_reminders_from_an_unknown_student(watch):
 
 def test_watch_logs_rejected_credentials(watch, caplog):
     with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
-        response = watch.get(URL.format("001"), headers={"X-Watch-Key": "wrong"})
+        response = watch.get(URL.format("001"), headers={"X-Watch-Key": "wrong", "X-Real-IP": "203.0.113.7"})
     assert response.status_code == 401
     assert response.headers["cache-control"] == "no-store"
-    assert "Watch credential rejected" in caplog.text
+    assert "Watch credential rejected for client 203.0.113.7 via testclient" in caplog.text
     assert "wrong" not in caplog.text

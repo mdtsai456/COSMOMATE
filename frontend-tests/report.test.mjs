@@ -73,6 +73,6 @@ test("completion counts the tasks due in the period", () => {
   assert.equal(r.dailyTasks[0].pct, null);
 });
 
-test("completion falls back to all tasks when none is due in the period", () => {
-  assert.equal(report({ tasks: [task(null, 1), task("改天", 0)] }).taskRate, 0.5);
+test("completion is not known when no task is due in the period", () => {
+  assert.equal(report({ tasks: [task(null, 1), task("2026-10-01 18:00", 1)] }).taskRate, null);
 });

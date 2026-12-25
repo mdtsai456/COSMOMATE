@@ -146,6 +146,12 @@ def test_a_database_from_before_is_brought_up_to_date(
                 (2, 'task_assigned', 1, 1, 3), (2, 'task_assigned', 2, 1, 3),
                 (1, 'task_assigned', 3, 1, 3),
                 (3, 'task_completed', 1, 1, 1), (3, 'task_completed', 2, 1, 1);
+
+            -- About a task, a case and people that were deleted by hand.
+            PRAGMA foreign_keys = OFF;
+            INSERT INTO notifications (user_id, type, task_id, case_id, actor_id) VALUES
+                (3, 'task_completed', 99, 1, 1), (3, 'task_completed', 1, 99, 1),
+                (99, 'task_completed', 1, 1, 1), (3, 'task_completed', 1, 1, 99);
             """
         )
     for _start in range(2):
@@ -173,6 +179,13 @@ def test_a_database_from_before_is_brought_up_to_date(
                 (None, "內容"),
             ]
             assert _shape(conn) == new
+            assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+            conn.execute(
+                """
+                INSERT INTO notifications (user_id, type, task_id, case_id, actor_id)
+                VALUES (1, 'task_commented', 1, 1, 3)
+                """
+            )  # Allowed now, and not kept: it is rolled back.
             assert conn.execute("PRAGMA user_version").fetchone()[0] == len(STEPS)
 
     with closing(sqlite3.connect(tmp_path / f"old.before-{len(STEPS)}.db")) as copy:

@@ -1,6 +1,6 @@
 import { api, setError, submitOnce } from "./api.js";
 import { commentPanel } from "./comments.js";
-import { changeTasks, keepComments, loadNews, loadTasks } from "./data.js";
+import { changeTasks, keepComments, loadNews, loadTasks, refreshUnread } from "./data.js";
 import { dayLabel, deadlineInputValue, deadlineKey, dueLabel, todayKey } from "./dates.js";
 import { escapeHtml } from "./html.js";
 import { confirmDelete } from "./modals.js";
@@ -20,11 +20,14 @@ function timing(t) {
 const during = (when) => (t) => timing(t) === when;
 const lastFinishedFirst = (a, b) => b.completed_at.localeCompare(a.completed_at);
 
-/** The lists tasks are sorted into. Without `order`, the newest task comes first. */
+/**
+ * The lists tasks are sorted into. Without `order`, the newest task comes first. A board with more
+ * tasks than `opensUpTo` starts closed: what is long overdue must not bury the rest.
+ */
 const BOARDS = {
-  overdue: { title: "逾期", holds: during("overdue"), order: soonestFirst, startsOpen: true, hideWhenEmpty: true },
-  today: { title: "今天", holds: during("today"), order: soonestFirst, startsOpen: true },
-  undated: { title: "沒有期限", holds: during("undated"), startsOpen: true, hideWhenEmpty: true },
+  today: { title: "今天", holds: during("today"), order: soonestFirst, opensUpTo: Infinity },
+  overdue: { title: "逾期", holds: during("overdue"), order: soonestFirst, opensUpTo: 3, hideWhenEmpty: true },
+  undated: { title: "沒有期限", holds: during("undated"), opensUpTo: Infinity, hideWhenEmpty: true },
   later: { title: "之後", holds: during("later"), order: soonestFirst, hideWhenEmpty: true },
   done: { title: "已完成", holds: isDone, order: lastFinishedFirst, hideWhenEmpty: true },
   /** What is due on the day chosen on the calendar, finished or not. */
@@ -34,7 +37,7 @@ const BOARDS = {
     },
     holds: (t) => deadlineKey(t.deadline) === state.calendarDay,
     order: soonestFirst,
-    startsOpen: true,
+    opensUpTo: Infinity,
   },
   expert: { title: "專家指派", holds: (t) => t.assigned_by_role === "Expert" },
   parent: { title: "家長指派", holds: (t) => t.assigned_by_role === "Parent" },
@@ -44,7 +47,7 @@ const BOARDS = {
 function boardNames() {
   if (state.view === "history") return ["expert", "parent"];
   if (state.view !== "open") return [];
-  return state.calendarDay ? ["day"] : ["overdue", "today", "undated", "later", "done"];
+  return state.calendarDay ? ["day"] : ["today", "overdue", "undated", "later", "done"];
 }
 
 const EMPTY = {
@@ -140,7 +143,7 @@ function editForm(t) {
 /** A board with a task being read or edited is open, whatever the user last chose. */
 function isOpen(name, tasks) {
   if (tasks.some((t) => [state.commentTaskId, state.editingTaskId].includes(t.task_id))) return true;
-  return state.boardsOpen[name] ?? Boolean(BOARDS[name].startsOpen);
+  return state.boardsOpen[name] ?? tasks.length <= (BOARDS[name].opensUpTo ?? 0);
 }
 
 function board(name) {
@@ -243,18 +246,26 @@ function toggleBoard(element) {
 
 /**
  * Opens the board a task lies in and brings the task into view. The user may have gone on to
- * a view without boards while the task was on its way.
+ * a view without boards while the task was on its way. Tells whether the task is there.
  */
 export function revealTask(taskId) {
   const task = state.tasks.find((t) => t.task_id === taskId);
   const name = task && boardNames().find((board) => BOARDS[board].holds(task));
-  if (!name) return;
+  if (!name) return false;
   state.boardsOpen[name] = true;
   renderTaskBoards();
 
   const row = document.querySelector(`#task-boards [data-task-id="${taskId}"]`);
   row.classList.add("is-revealed");
   row.scrollIntoView({ block: "center" });
+  return true;
+}
+
+/** Brings a task into view with its comments open. */
+export function revealThread(taskId, onSaved) {
+  if (revealTask(taskId) && state.commentTaskId !== taskId) {
+    toggleComments(taskId, null, inThisCase(onSaved));
+  }
 }
 
 /**
@@ -386,11 +397,16 @@ async function toggleComments(taskId, _button, onSaved) {
   }
   if (wanted === taskId) return;
   setError("");
+  const unread = state.tasks.find((t) => t.task_id === taskId)?.unread_comment_count;
   state.commentWantedId = taskId;
   renderTaskBoards();
   try {
     await loadComments(taskId, onSaved);
     renderTaskBoards();
+    if (!unread) return;
+    // Reading them also read the notification that told of them.
+    await refreshUnread();
+    onSaved();
   } catch (err) {
     // The thread that is open, if any, is the one wanted again.
     if (state.commentWantedId === taskId) state.commentWantedId = state.commentTaskId;

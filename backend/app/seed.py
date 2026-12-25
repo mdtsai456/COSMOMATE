@@ -7,7 +7,7 @@ from datetime import date, timedelta
 
 from app import taiwan
 from app.auth import hash_password
-from app.routers.assignments import expand_recurring_dates
+from app.tasks import expand_recurring_dates
 
 SEED_PASSWORD = "password123"
 
