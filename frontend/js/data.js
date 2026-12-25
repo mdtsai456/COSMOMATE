@@ -6,6 +6,8 @@ import { state } from "./state.js";
 /** `caseId` is the case to show, if the user turns out to have it. */
 export async function loadSession(caseId) {
   [state.user] = await Promise.all([api("/me"), loadCases(caseId), refreshUnread()]);
+  // Everything was just loaded. What a session before this one still owed is not owed to this one.
+  tasksDue = false;
 }
 
 /** The user's cases. `selected` is the one shown if it is among them, or else the newest. */
@@ -32,6 +34,22 @@ export function changeTasks(change) {
 export function changeMoods(change) {
   changes += 1;
   state.moods = change(state.moods);
+}
+
+/**
+ * Takes a task's comments as they arrived. Reading them marked them read, and they tell how many
+ * there are now. They become the open thread only if it is still the one asked for last: the
+ * user may have closed it, or asked for another, while they were on their way.
+ */
+export function keepComments(taskId, comments) {
+  const comment_count = comments.reduce((n, c) => n + 1 + c.replies.length, 0);
+  changeTasks((tasks) =>
+    tasks.map((t) => (t.task_id === taskId ? { ...t, comment_count, unread_comment_count: 0 } : t))
+  );
+  if (state.commentWantedId !== taskId) return;
+  // A reply being written belongs to the thread it is in.
+  if (state.commentTaskId !== taskId) state.replyingToId = null;
+  Object.assign(state, { commentTaskId: taskId, comments });
 }
 
 /** Tasks and moods of the selected case. An answer for a case the user has left is dropped. */
@@ -83,6 +101,15 @@ export async function loadNews(afterAbsence = false) {
   }
   tasksDue = false;
   return early || changed;
+}
+
+/**
+ * Marks every notification read. One that arrived since the last count is read with the rest,
+ * and the count can no longer tell of it, so the tasks are owed to the next `loadNews`.
+ */
+export async function readAllNotifications() {
+  await api("/notifications/read", { method: "POST", body: {} });
+  tasksDue = true;
 }
 
 /**

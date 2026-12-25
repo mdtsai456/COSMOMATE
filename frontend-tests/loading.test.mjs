@@ -7,10 +7,17 @@ import { test } from "node:test";
 globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 
 const { api } = await import("../frontend/js/api.js");
-const { changeMoods, changeTasks, loadNews, loadTasks, refreshUnread } = await import(
-  "../frontend/js/data.js"
-);
-const { state } = await import("../frontend/js/state.js");
+const {
+  changeMoods,
+  changeTasks,
+  keepComments,
+  loadNews,
+  loadSession,
+  loadTasks,
+  readAllNotifications,
+  refreshUnread,
+} = await import("../frontend/js/data.js");
+const { clearSession, closeComments, state } = await import("../frontend/js/state.js");
 
 const frontend = new URL("../frontend/", import.meta.url);
 const backend = new URL("../backend/app/", import.meta.url);
@@ -38,9 +45,11 @@ test("the app's own wording is in the one font slice the page asks for at once",
       .filter((name) => name.endsWith(".py"))
       .map((name) => read(name, backend)),
   ];
+  // A line that is all comment shows nothing, as tools/slice_font.py reads it too.
+  const shown = sources.join("\n").replace(/^[ \t]*(#|\/\/|\/?\*|<!--).*$/gm, "");
   // Latin letters, digits and punctuation are always in it.
   const missing = new Set(
-    [...sources.join("")].filter(
+    [...shown].filter(
       (char) => char > "~" && !held.has(`U+${char.codePointAt().toString(16)}`)
     )
   );
@@ -185,6 +194,36 @@ test("tasks that could not be loaded are asked for again the next time", async (
   assert.deepEqual(there.asked, ["unread-count"], "nothing is owed any more");
 });
 
+test("after everything was marked read, the tasks are owed whatever the count says", async () => {
+  // A notification that arrived just before was read with the rest: the count is 0 either way.
+  const there = server({ count: 0, tasks: [{ task_id: 7 }] });
+  Object.assign(state, { selectedCaseId: 1, unreadCount: 2, tasks: [] });
+
+  await readAllNotifications();
+  await refreshUnread();
+  assert.deepEqual(there.asked, ["read", "unread-count"]);
+
+  assert.equal(await loadNews(), true);
+  assert.deepEqual(state.tasks, [{ task_id: 7 }]);
+});
+
+test("what one session still owed is not loaded for the next", async () => {
+  const there = server({ count: 3 });
+  Object.assign(state, { selectedCaseId: 1, unreadCount: 2 });
+  there.down = true;
+  await assert.rejects(loadNews());
+
+  // Someone else signs in, and is given everything.
+  clearSession();
+  there.down = false;
+  await loadSession(null);
+  there.asked.length = 0;
+
+  assert.equal(await loadNews(), false);
+  assert.deepEqual(there.asked, ["unread-count"]);
+  clearSession();
+});
+
 test("a refusal carries the server's status with its words", async () => {
   globalThis.fetch = async () =>
     new Response(JSON.stringify({ detail: "找不到這個任務" }), { status: 404 });
@@ -193,4 +232,36 @@ test("a refusal carries the server's status with its words", async () => {
     message: "找不到這個任務",
     status: 404,
   });
+});
+
+test("comments become the open thread only if theirs was asked for last", () => {
+  const task = (id) => ({ task_id: id, comment_count: 0, unread_comment_count: 2 });
+  const thread = (id) => [{ comment_id: id, replies: [{ comment_id: id + 1, replies: [] }] }];
+  clearSession();
+  state.tasks = [task(1), task(2)];
+
+  // Task 1 was asked for, then task 2. The comments of task 2 arrive first.
+  state.commentWantedId = 2;
+  keepComments(2, thread(20));
+  keepComments(1, thread(10));
+  assert.equal(state.commentTaskId, 2);
+  assert.deepEqual(state.comments, thread(20));
+  // Reading task 1 marked it read all the same, and told how many comments it has.
+  assert.deepEqual(state.tasks[0], { task_id: 1, comment_count: 2, unread_comment_count: 0 });
+
+  // A thread closed while its comments were on their way stays closed.
+  closeComments();
+  keepComments(2, thread(20));
+  assert.equal(state.commentTaskId, null);
+});
+
+test("reading the open thread again keeps the reply being written in it", () => {
+  clearSession();
+  Object.assign(state, { commentWantedId: 1, commentTaskId: 1, replyingToId: 10 });
+  keepComments(1, []);
+  assert.equal(state.replyingToId, 10);
+
+  state.commentWantedId = 2;
+  keepComments(2, []);
+  assert.equal(state.replyingToId, null, "another thread has no reply open");
 });

@@ -62,7 +62,8 @@ async function catchUp(afterAbsence = false) {
   try {
     showNews(await loadNews(afterAbsence));
   } catch {
-    // The next time tries again.
+    // The next time tries again. The count may have arrived without the tasks.
+    paintUnreadBadge();
   }
 }
 

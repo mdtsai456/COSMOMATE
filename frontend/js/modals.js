@@ -53,7 +53,10 @@ export function openClearHistory(onSaved) {
     body: `專家與家長指派的 ${state.tasks.length} 筆任務和它們的留言都會刪除，無法復原。`,
     action: "全部刪除",
     run: async () => {
-      await api(`/cases/${state.selectedCaseId}/tasks`, { method: "DELETE" });
+      const caseId = state.selectedCaseId;
+      await api(`/cases/${caseId}/tasks`, { method: "DELETE" });
+      // As with an assignment, Back may have taken the user to another case meanwhile.
+      if (caseId !== state.selectedCaseId) return;
       closeComments();
       changeTasks(() => []);
       await recountUnread();

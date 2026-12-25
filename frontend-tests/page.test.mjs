@@ -1,4 +1,4 @@
-/** Keeping the keyboard's place when the page is drawn again, with a page that only remembers. */
+/** What the user keeps when the page is drawn again, with a page that only remembers. */
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -18,12 +18,32 @@ function element(id, caret = {}) {
   };
 }
 
-/** A page in which `held` has the keyboard. Drawing it again puts `drawn` in its place. */
-function page(held, drawn) {
+/**
+ * A button without an id, as the task list has them: `own` is its data- attribute, and
+ * `around` the data- attribute of the task or board it lies in.
+ */
+function button(own, around) {
+  const [[name, value]] = Object.entries(own);
+  const [[kind, which]] = Object.entries(around);
+  const outer = { getAttribute: () => which };
+  return {
+    ...element(""),
+    getAttributeNames: () => ["type", "class", name],
+    getAttribute: (asked) => (asked === name ? value : null),
+    closest: (selector) => (selector === `[${kind}]` ? outer : selector === "#app" ? {} : null),
+  };
+}
+
+/**
+ * A page in which `held` has the keyboard. Drawing it again puts `drawn` in its place,
+ * where it is found by `address`.
+ */
+function page(held, drawn, address = `#${held.id}`) {
   let current = held;
   globalThis.document = {
     activeElement: held,
-    querySelector: (address) => (address === `#${current?.id}` ? current : null),
+    querySelector: (asked) => (asked === address ? current : null),
+    querySelectorAll: () => [],
   };
   return () => {
     current = drawn;
@@ -31,14 +51,14 @@ function page(held, drawn) {
   };
 }
 
-const { keepingFocus } = await import("../frontend/js/page.js");
+const { keepingInput } = await import("../frontend/js/page.js");
 
 test("a field of text gets the keyboard back with its caret where it was", () => {
   const typedIn = { selectionStart: 4, selectionEnd: 4, selectionDirection: "none", scrollTop: 0 };
   const fresh = element("mood-note", { selectionStart: 0, selectionEnd: 0, scrollTop: 0 });
   const draw = page(element("mood-note", typedIn), fresh);
 
-  keepingFocus(draw);
+  keepingInput(draw);
 
   assert.equal(document.activeElement, fresh);
   assert.deepEqual([fresh.selectionStart, fresh.selectionEnd], [4, 4]);
@@ -54,7 +74,7 @@ test("a selection keeps its direction, and a long text stays scrolled to where i
   const fresh = element("mood-note", { selectionStart: 0, selectionEnd: 0, scrollTop: 0 });
   const draw = page(element("mood-note", selected), fresh);
 
-  keepingFocus(draw);
+  keepingInput(draw);
 
   const { selectionStart, selectionEnd, selectionDirection, scrollTop } = fresh;
   assert.deepEqual({ selectionStart, selectionEnd, selectionDirection, scrollTop }, selected);
@@ -67,7 +87,7 @@ test("an element without a caret only gets the keyboard back", () => {
     const fresh = element("assign-btn", { ...caret, setSelectionRange: noCaret });
     const draw = page(element("assign-btn", caret), fresh);
 
-    keepingFocus(draw);
+    keepingInput(draw);
 
     assert.equal(document.activeElement, fresh);
     assert.equal("scrollTop" in fresh, false, "and is not scrolled");
@@ -77,7 +97,48 @@ test("an element without a caret only gets the keyboard back", () => {
 test("when the element is gone after drawing, the keyboard is left alone", () => {
   const draw = page(element("mood-note", { selectionStart: 4, selectionEnd: 4 }), null);
 
-  keepingFocus(draw);
+  keepingInput(draw);
 
   assert.equal(document.activeElement, null);
+});
+
+test("a button without an id is found again by its action within its task or board", () => {
+  const inTask = [{ "data-action": "complete" }, { "data-task-id": "7" }];
+  const inBoard = [{ "data-action": "toggle-board" }, { "data-board": "done" }];
+  const addresses = new Map([
+    [inTask, `[data-task-id="7"] [data-action="complete"]`],
+    [inBoard, `[data-board="done"] [data-action="toggle-board"]`],
+  ]);
+  for (const [[own, around], address] of addresses) {
+    const fresh = button(own, around);
+    const draw = page(button(own, around), fresh, address);
+
+    keepingInput(draw);
+
+    assert.equal(document.activeElement, fresh, address);
+  }
+});
+
+test("what was typed into a form and not sent is there again after drawing", () => {
+  const form = button({ "data-form": "comment" }, { "data-task-id": "7" });
+  const field = (name, value) => ({ ...element(""), form, name, value });
+  // A dialog's form has no address: what it holds is not looked for.
+  const dialog = { ...element(""), getAttributeNames: () => ["class"] };
+  dialog.elements = [{ ...element(""), form: dialog, name: "title", value: "不找" }];
+  form.elements = [field("content", "寫到一半"), field("", "")];
+  const fresh = field("content", "");
+  const asked = [];
+  globalThis.document = {
+    activeElement: null,
+    querySelectorAll: () => [form, dialog],
+    querySelector: (address) => {
+      asked.push(address);
+      return address === `[data-task-id="7"] [data-form="comment"] [name="content"]` ? fresh : null;
+    },
+  };
+
+  keepingInput(() => {});
+
+  assert.equal(fresh.value, "寫到一半");
+  assert.equal(asked.length, 1, "only the field with a name and an address");
 });

@@ -1,10 +1,10 @@
 import { api, setError, submitOnce } from "./api.js";
 import { commentPanel } from "./comments.js";
-import { changeTasks, loadTasks, recountUnread } from "./data.js";
+import { changeTasks, keepComments, loadTasks, recountUnread } from "./data.js";
 import { deadlineInputValue, deadlineOrder, dueLabel } from "./dates.js";
 import { escapeHtml } from "./html.js";
 import { confirmDelete } from "./modals.js";
-import { keepingFocus } from "./page.js";
+import { keepingInput } from "./page.js";
 import { isDone } from "./progress.js";
 import { closeComments, state } from "./state.js";
 import { offerUndo } from "./undo.js";
@@ -94,7 +94,7 @@ function taskRow(t, index, inPile = false) {
 
 function editForm(t) {
   return `
-    <form class="form edit-form">
+    <form class="form edit-form" data-form="edit">
       <label>標題
         <input name="title" value="${escapeHtml(t.title)}" required />
       </label>
@@ -151,7 +151,7 @@ function board(name) {
 }
 
 export function renderTaskBoards() {
-  keepingFocus(() => {
+  keepingInput(() => {
     document.getElementById("task-boards").innerHTML = BOARDS_BY_VIEW[state.view].map(board).join("");
   });
 }
@@ -289,28 +289,25 @@ const ACTIONS = {
   },
 };
 
-/** Opens a task's thread. Reading it marks it read, and shows how many comments there are now. */
 async function loadComments(taskId, onSaved) {
-  state.comments = await ask(onSaved, `/tasks/${taskId}/comments`);
-  state.commentTaskId = taskId;
-  state.replyingToId = null;
-  const comment_count = state.comments.reduce((n, c) => n + 1 + c.replies.length, 0);
-  changeTasks((tasks) =>
-    tasks.map((t) => (t.task_id === taskId ? { ...t, comment_count, unread_comment_count: 0 } : t))
-  );
+  keepComments(taskId, await ask(onSaved, `/tasks/${taskId}/comments`));
 }
 
+/** Opens a task's thread. A second press closes it, also while its comments are on their way. */
 async function toggleComments(taskId, _button, onSaved) {
-  if (state.commentTaskId === taskId) {
+  if (state.commentWantedId === taskId) {
     closeComments();
     renderTaskBoards();
     return;
   }
   setError("");
+  state.commentWantedId = taskId;
   try {
     await loadComments(taskId, onSaved);
     renderTaskBoards();
   } catch (err) {
+    // The thread that is open, if any, is the one wanted again.
+    if (state.commentWantedId === taskId) state.commentWantedId = state.commentTaskId;
     setError(err.message);
   }
 }
@@ -333,12 +330,17 @@ function saveEdit(taskId, form, onSaved) {
 /** The thread stays open, now with the new comment in it. */
 function postComment(taskId, form, onSaved) {
   const content = form.elements.content.value.trim();
+  const parentId = Number(form.dataset.parentId) || null;
   if (!content) return;
   submitOnce(form.querySelector("[type=submit]"), async () => {
     await ask(onSaved, `/tasks/${taskId}/comments`, {
       method: "POST",
-      body: { content, parent_comment_id: Number(form.dataset.parentId) || null },
+      body: { content, parent_comment_id: parentId },
     });
+    // Sent: a reply's form goes, and the box for a new comment is empty again, wherever drawing
+    // the boards meanwhile has put it. What is being written in the other one stays.
+    if (parentId) state.replyingToId = null;
+    else document.querySelector(`[data-task-id="${taskId}"] [data-form="comment"]`)?.reset();
     await loadComments(taskId, onSaved);
     renderTaskBoards();
   });

@@ -57,7 +57,7 @@ API 文件：http://127.0.0.1:8000/docs
 - `index.html`：以 `modulepreload` 列出 `js/` 內每個模組，瀏覽器會一次平行下載；新增或移除模組時要同步這份清單（前端測試會檢查）。同時預先載入介面用字的那一份字型
 - `app.js`：進入點，決定顯示開場、登入或儀表板
 - `js/state.js`、`js/api.js`、`js/data.js`：畫面狀態、API 呼叫、資料載入。完成、編輯、指派之後，畫面直接採用伺服器回傳的任務，不重新下載整份清單
-- `js/page.js`：換掉整頁內容，並在重畫之後把鍵盤焦點還給原本的按鈕
+- `js/page.js`：換掉整頁內容，並在重畫之後把鍵盤焦點和表單裡還沒送出的文字還給使用者
 - `js/place.js`：把目前的檢視與 Case 記在瀏覽器歷史中，讓返回鍵回到上一個畫面，並記住上次看的 Case
 - `js/undo.js`：學生按下「完成」後，在畫面下方顯示幾秒可「復原」的提示
 - `js/dashboard.js`：儀表板外框，組合 `task-board`、`comments`、`calendar`、`mood-card`、`status`、`achievements`、`modals`

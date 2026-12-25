@@ -44,7 +44,7 @@ export function commentPanel() {
       ${thread ? `<ul class="comment-thread">${thread}</ul>` : `<p class="empty">還沒有留言</p>`}
       ${
         canWrite
-          ? `<form class="form comment-form">
+          ? `<form class="form comment-form" data-form="comment">
               <label>新增留言
                 <textarea name="content" rows="2" required maxlength="2000" placeholder="寫給專家與家長看的留言，學生也讀得到"></textarea>
               </label>

@@ -1,12 +1,12 @@
 import { achievementsSection, levelImage } from "./achievements.js";
 import { api, endSession, setError, submitOnce } from "./api.js";
 import { calendarCard, moveMonth } from "./calendar.js";
-import { loadCases, loadTasks, refreshUnread } from "./data.js";
+import { loadCases, loadTasks, readAllNotifications, refreshUnread } from "./data.js";
 import { formatTime } from "./dates.js";
 import { escapeHtml } from "./html.js";
 import { openAssign, openClearHistory, openNewCase } from "./modals.js";
 import { bindMoodCard, moodCard } from "./mood-card.js";
-import { keepingFocus, showPage } from "./page.js";
+import { keepingInput, showPage } from "./page.js";
 import { enterOverlay, isHere, recordPlace } from "./place.js";
 import { completion, studentLevel, TASKS_PER_LEVEL, tasksToNextLevel } from "./progress.js";
 import { caseTitle, resetTaskList, selectedCase, state } from "./state.js";
@@ -67,7 +67,7 @@ export function renderApp() {
   document.querySelector("dialog[open]")?.close();
   const stats = completion(state.tasks);
   const hasCase = Boolean(selectedCase());
-  keepingFocus(() => {
+  keepingInput(() => {
     showPage("app", `
       <div class="dash${hasCase ? "" : " dash--solo"}${state.appEntered ? "" : " fade-in"}"
         data-role="${state.user.role}">
@@ -337,7 +337,7 @@ function bindShell() {
   });
   on("mark-all-read", "click", (e) => {
     submitOnce(e.target, async () => {
-      await api("/notifications/read", { method: "POST", body: {} });
+      await readAllNotifications();
       await Promise.all([refreshUnread(), fillNotifications(panel)]);
       paintUnreadBadge();
     });

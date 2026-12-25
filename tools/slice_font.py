@@ -42,6 +42,9 @@ HEADER = "/* Written by tools/slice_font.py. One regular weight serves every wei
 # Where two slices hold a character, a browser takes the one listed last.
 INTERFACE = "\n/* The app's own wording. Listed last, so it is used before the slices above. */\n\n"
 SLICE = re.compile(r"swei-gothic-\w+\.woff2")
+# A line that is all comment, in Python, JavaScript or HTML. A comment after code on its line,
+# and a docstring, still count as wording. frontend-tests/loading.test.mjs reads the same way.
+COMMENT = re.compile(r"^[ \t]*(#|//|/?\*|<!--).*$", re.MULTILINE)
 
 
 def unicode_ranges() -> list[str]:
@@ -61,7 +64,8 @@ def codepoints(unicode_range: str) -> set[int]:
 def interface_range() -> str:
     """Whatever the app's own files can show: its wording, the server's messages, the demo data."""
     files = [PAGE, FRONTEND / "app.js", *FRONTEND.glob("js/*.js"), *BACKEND.rglob("*.py")]
-    written = {ord(char) for file in files for char in file.read_text(encoding="utf-8")}
+    sources = (COMMENT.sub("", file.read_text(encoding="utf-8")) for file in files)
+    written = {ord(char) for source in sources for char in source}
     shown = {code for code in written if code > 0x7E} | set(range(0x20, 0x7F))
     return ", ".join(f"U+{code:x}" for code in sorted(shown))
 
@@ -104,23 +108,24 @@ def main() -> None:
         source.save(font)
 
         if "--all" in sys.argv:
-            for old in OUTPUT.glob("swei-gothic*"):
-                old.unlink()
             rules = [cut(font, unicode_range) for unicode_range in unicode_ranges()]
-            others, replaced = HEADER + "\n".join(filter(None, rules)), ""
+            others = HEADER + "\n".join(filter(None, rules))
         else:
-            others, _, replaced = STYLES.read_text(encoding="utf-8").partition(INTERFACE)
+            others = STYLES.read_text(encoding="utf-8").partition(INTERFACE)[0]
         interface = cut(font, interface_range())
 
     # Written with the same line ends on every system, so only what changed shows as changed.
-    name = SLICE.search(interface).group()
-    STYLES.write_text(others + INTERFACE + interface, encoding="utf-8", newline="\n")
+    styles = others + INTERFACE + interface
+    STYLES.write_text(styles, encoding="utf-8", newline="\n")
     # The page asks for the interface's slice at once, without waiting to find out it needs it.
     page = PAGE.read_text(encoding="utf-8")
-    PAGE.write_text(SLICE.sub(name, page), encoding="utf-8", newline="\n")
-    # The slice this one replaces goes last, so a run that fails leaves the site as it was.
-    for old in set(SLICE.findall(replaced)) - {name}:
-        (OUTPUT / old).unlink(missing_ok=True)
+    page = SLICE.sub(SLICE.search(interface).group(), page)
+    PAGE.write_text(page, encoding="utf-8", newline="\n")
+    # The slices the stylesheet no longer names go last, so a run that fails leaves the site
+    # as it was.
+    for old in OUTPUT.glob("swei-gothic-*.woff2"):
+        if old.name not in styles:
+            old.unlink()
 
 
 if __name__ == "__main__":

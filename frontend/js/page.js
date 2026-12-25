@@ -2,10 +2,17 @@ const PAGES = ["intro", "login", "app"];
 
 const marked = (element, name) => `[${name}="${element.getAttribute(name)}"]`;
 
-/** What names an element: its id, or its data- attribute within its task or board. */
+/**
+ * What names an element: its id, its name within its form, or its data- attribute within its
+ * task or board.
+ */
 function addressOf(element) {
   if (!element?.closest("#app")) return "";
   if (element.id) return `#${element.id}`;
+  if (element.form && element.name) {
+    const form = addressOf(element.form);
+    return form && `${form} [name="${element.name}"]`;
+  }
   const own = element.getAttributeNames().find((name) => name.startsWith("data-"));
   if (!own) return "";
   const task = element.closest("[data-task-id]");
@@ -14,16 +21,29 @@ function addressOf(element) {
   return `${within} ${marked(element, own)}`;
 }
 
+/** What the fields of the page's forms hold, for each field that has an address. */
+function typed() {
+  const forms = [...document.querySelectorAll("#app form")];
+  const fields = forms.flatMap((form) => [...form.elements]).filter((field) => field.name);
+  return fields.map((field) => [addressOf(field), field.value]).filter(([address]) => address);
+}
+
 /**
- * Runs `draw`, which replaces elements, and hands the keyboard back to the one that had it.
- * A field of text also gets its caret back, so typing goes on where it was.
+ * Runs `draw`, which replaces elements, and gives the user back what they had: what was typed
+ * into a form and not sent, the keyboard for the element that had it, and for a field of text
+ * its caret, so typing goes on where it was.
  */
-export function keepingFocus(draw) {
+export function keepingInput(draw) {
   const held = document.activeElement;
   const address = addressOf(held);
   // Only a field of text has a caret. Every other element answers null or nothing.
   const { selectionStart, selectionEnd, selectionDirection, scrollTop } = held ?? {};
+  const fields = typed();
   draw();
+  for (const [field, value] of fields) {
+    const there = document.querySelector(field);
+    if (there) there.value = value;
+  }
   const again = address && document.querySelector(address);
   if (!again) return;
   again.focus({ preventScroll: true });
