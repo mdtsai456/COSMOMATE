@@ -14,11 +14,22 @@ function addressOf(element) {
   return `${within} ${marked(element, own)}`;
 }
 
-/** Runs `draw`, which replaces elements, and hands the keyboard back to the one that had it. */
+/**
+ * Runs `draw`, which replaces elements, and hands the keyboard back to the one that had it.
+ * A field of text also gets its caret back, so typing goes on where it was.
+ */
 export function keepingFocus(draw) {
-  const address = addressOf(document.activeElement);
+  const held = document.activeElement;
+  const address = addressOf(held);
+  // Only a field of text has a caret. Every other element answers null or nothing.
+  const { selectionStart, selectionEnd, selectionDirection, scrollTop } = held ?? {};
   draw();
-  if (address) document.querySelector(address)?.focus({ preventScroll: true });
+  const again = address && document.querySelector(address);
+  if (!again) return;
+  again.focus({ preventScroll: true });
+  if (typeof selectionStart !== "number") return;
+  again.setSelectionRange(selectionStart, selectionEnd, selectionDirection);
+  again.scrollTop = scrollTop;
 }
 
 /** Replaces the whole page. Each page has its own background, set by a class on the body. */

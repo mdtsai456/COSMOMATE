@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["fonttools", "brotli"]
+# dependencies = ["fonttools==4.69.1", "brotli==1.2.1"]
 # ///
 """Cut the 6 MB Swei Gothic font into the slices the site serves.
 
@@ -13,6 +13,8 @@ by how often characters appear together on the web.
     uv run tools/slice_font.py --all    after changing the font: every slice
 
 Each slice is named after its content, so the server lets browsers keep it for good.
+The same wording gives the same file wherever this runs: the two libraries that write it
+are held at one version above. A newer version may name every slice anew.
 """
 
 import hashlib

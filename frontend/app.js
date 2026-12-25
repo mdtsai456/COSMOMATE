@@ -56,16 +56,26 @@ function showNews(arrived) {
   }
 }
 
+/** Whether the tasks are still to be loaded. A load that failed leaves them owed to the next time. */
+let tasksDue = false;
+
 /**
  * Asked every few seconds. When the notifications changed, so did the tasks, and they are loaded
  * again. `afterAbsence` loads them whatever the notifications say.
  */
 async function catchUp(afterAbsence = false) {
   if (document.hidden || !state.user) return;
+  tasksDue ||= afterAbsence;
+  const early = tasksDue;
   try {
-    const changed = (await refreshUnread()) || afterAbsence;
-    if (changed) await loadTasks();
-    showNews(changed);
+    // Tasks already known to be due do not wait for the count: both are asked for at once.
+    const [changed] = await Promise.all([refreshUnread(), early && loadTasks()]);
+    if (changed && !early) {
+      tasksDue = true;
+      await loadTasks();
+    }
+    tasksDue = false;
+    showNews(early || changed);
   } catch {
     // The next time tries again.
   }
