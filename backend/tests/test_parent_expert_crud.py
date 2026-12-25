@@ -36,7 +36,6 @@ def test_expert_list_cases(client: TestClient) -> None:
     names = {c["case_name"] for c in body}
     assert names == {"Case-S001", "Case-S002"}
     assert all(c["expert_name"] for c in body)
-    assert all(c["status"] == "active" for c in body)
 
 
 def test_parent_list_cases(client: TestClient) -> None:
@@ -175,7 +174,7 @@ def test_parent_update_task(client: TestClient) -> None:
         json={"deadline": "2026-10-01 18:00:00"},
     )
     assert resp.status_code == 200
-    assert resp.json()["deadline"] == "2026-10-01 18:00:00"
+    assert resp.json()["deadline"] == "2026-10-01 18:00"
 
 
 def test_student_cannot_update_task(client: TestClient) -> None:

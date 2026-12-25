@@ -17,7 +17,7 @@ def test_health(client: TestClient) -> None:
 def test_every_file_the_page_uses_is_served(client: TestClient) -> None:
     """Follow the references from the page through its scripts and styles."""
     reference = re.compile(
-        r"""(?:src|href)="(/[^"$]*)"|from "(\./[^"]+)"|url\("?([^")]+)"?\)"""
+        r"""(?:src|href)(?:=|: )"(/[^"$]*)"|from "(\./[^"]+)"|url\("?([^")]+)"?\)"""
     )
     images = [
         *(f"/img/mood-{mood}.webp" for mood in ("happy", "calm", "okay", "sad", "angry")),

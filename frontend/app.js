@@ -1,7 +1,7 @@
 /** Entry point: decides which page is shown, and keeps the dashboard up to date. */
 
 import { setError } from "./js/api.js";
-import { canShow, isBusy, paintUnreadBadge, renderApp } from "./js/dashboard.js";
+import { canShow, isBusy, isOutdated, paintUnreadBadge, renderApp } from "./js/dashboard.js";
 import { loadNews, loadSession } from "./js/data.js";
 import { renderIntro } from "./js/intro.js";
 import { renderLogin } from "./js/login.js";
@@ -44,10 +44,13 @@ function renderOffline() {
   document.getElementById("offline-retry").addEventListener("click", resume);
 }
 
-/** Rendering replaces the page, so it waits until nothing is being filled in. */
+/**
+ * Draws the page again for what arrived, or when it is out of date. That replaces the page, so it
+ * waits until nothing is being filled in.
+ */
 function showNews(arrived) {
   if (!state.user) return;
-  renderDue ||= arrived;
+  renderDue ||= arrived || isOutdated();
   if (renderDue && !isBusy()) {
     renderDue = false;
     renderApp();
@@ -60,14 +63,10 @@ function showNews(arrived) {
 async function catchUp() {
   const { user } = state;
   if (document.hidden || !user) return;
-  try {
-    const arrived = await loadNews();
-    // The answer is for whoever asked. Someone else may be signed in by now.
-    if (state.user === user) showNews(arrived);
-  } catch {
-    // The next time tries again. The count may have arrived without the tasks.
-    paintUnreadBadge();
-  }
+  // What fails to arrive is asked for again the next time.
+  const arrived = await loadNews().catch(() => false);
+  // The answer is for whoever asked. Someone else may be signed in by now.
+  if (state.user === user) showNews(arrived);
 }
 
 /** A tab that was in the background shows what happened meanwhile as soon as it is looked at. */
@@ -83,6 +82,16 @@ window.addEventListener("session-end", (e) => {
   renderLogin(openDashboard);
   setError(e.detail);
 });
+
+/**
+ * The font for what people type: a long list of slices, which nothing waits for. It goes before
+ * the interface's own slice, since a browser takes the slice listed last.
+ */
+const typed = Object.assign(document.createElement("link"), {
+  rel: "stylesheet",
+  href: "/fonts/swei-gothic.css",
+});
+document.getElementById("interface-font").before(typed);
 
 if (state.token) resume();
 else renderIntro(() => renderLogin(openDashboard));
