@@ -76,3 +76,18 @@ test("an overlay is one step, which the next overlay or the next place takes ove
   recordPlace(); // The page moved on.
   assert.deepEqual(entries, [place, { view: "open", caseId: 2 }]);
 });
+
+test("an overlay still open when the page moves on keeps a step on top of the new place", () => {
+  state.selectedCaseId = 1;
+  recordPlace();
+  enterOverlay();
+
+  // Another case arrives under a dialog that was opened while it was on its way.
+  state.selectedCaseId = 2;
+  recordPlace(true);
+  const arrived = { view: "open", caseId: 2 };
+  assert.deepEqual(entries, [{ view: "open", caseId: 1 }, arrived, { ...arrived, overlay: true }]);
+
+  recordPlace(true);
+  assert.equal(entries.length, 3, "drawing the same place again under it adds nothing");
+});

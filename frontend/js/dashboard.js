@@ -74,7 +74,7 @@ export function renderApp() {
   // A request can end after the login did. The login page is on screen then, and stays.
   if (!state.user) return;
   closeDialogOfAnotherCase();
-  recordPlace();
+  recordPlace(overlaid());
   // Open notifications stay open, with what they list, when an answer draws the page again.
   const listed = document.querySelector("#notif-panel:not([hidden]) .notif-list")?.innerHTML;
   const stats = completion(state.tasks);
@@ -402,11 +402,13 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") showNotifications(false);
 });
 
-/** Closes what is open over the page, a dialog or the notifications. Tells whether anything was. */
+/** Whether something is open over the page: a dialog or the notifications. */
+const overlaid = () => Boolean(document.querySelector("dialog[open], #notif-panel:not([hidden])"));
+
+/** Closes what is open over the page. Tells whether anything was. */
 function closeOverlays() {
-  const dialog = document.querySelector("dialog[open]");
-  const wasOpen = Boolean(dialog) || document.getElementById("notif-panel")?.hidden === false;
-  dialog?.close();
+  const wasOpen = overlaid();
+  document.querySelector("dialog[open]")?.close();
   showNotifications(false);
   return wasOpen;
 }
