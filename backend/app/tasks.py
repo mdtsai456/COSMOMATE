@@ -84,3 +84,14 @@ def comments_json(conn: sqlite3.Connection, case_id: int) -> str:
             (case_id,),
         )
     )
+
+
+def comment_json(conn: sqlite3.Connection, comment_id: int) -> str:
+    found = conn.execute(
+        f"""
+        SELECT {_COMMENT} FROM task_comments tc JOIN users u ON u.user_id = tc.author_id
+        WHERE tc.comment_id = ?
+        """,
+        (comment_id,),
+    )
+    return found.fetchone()[0]

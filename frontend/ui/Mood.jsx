@@ -2,8 +2,8 @@ import { useRef, useState } from "preact/hooks";
 import { api } from "../js/api.js";
 import { dayLabel, daysEnding, fromKey, todayKey, WEEKDAYS } from "../js/dates.js";
 import { MOODS, moodImage, moodLabel } from "../js/moods.js";
-import { change, currentCase, drafts, isStudent, state } from "../js/store.js";
-import { ErrorText, Mood, useRequest } from "./parts.jsx";
+import { change, currentCase, dropDraft, isStudent, state } from "../js/store.js";
+import { ErrorText, Mood, useDraft, useRequest } from "./parts.jsx";
 
 const moodOn = (day) => state.session.moods.find((m) => m.entry_date === day);
 
@@ -13,15 +13,9 @@ function MoodForm({ day }) {
   const savedNote = saved?.note ?? "";
   const path = `/cases/${state.session.case_id}/moods`;
   const about = `${path} ${day}`;
-  const [, redraw] = useState(0);
   // Only what the student wrote here: a note saved on another device shows as it comes in.
-  const note = drafts.get(about) ?? savedNote;
+  const [note, write] = useDraft(about, savedNote);
   const isChanged = note.trim() !== savedNote;
-  const write = (text) => {
-    if (text === savedNote) drafts.delete(about);
-    else drafts.set(about, text);
-    redraw((n) => n + 1);
-  };
   const { busy, error, run } = useRequest();
   /** What was picked last. While one is being saved it waits, and is saved after it. */
   const next = useRef(null);
@@ -33,7 +27,7 @@ function MoodForm({ day }) {
         next.current = null;
         try {
           await change(() => api(path, { method: "PUT", body }));
-          if (drafts.get(about) === body.note) drafts.delete(about);
+          dropDraft(about, body.note);
         } catch (failure) {
           if (!next.current) throw failure;
         }

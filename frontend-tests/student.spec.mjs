@@ -52,7 +52,7 @@ test("a double press finishes a task once", async ({ page, family }) => {
   await signIn(page, family.people.Student.username);
   await page.getByRole("button", { name: "完成「散步」" }).dblclick();
   await expect(page.getByRole("button", { name: "復原「散步」" })).toBeEnabled();
-  const [task] = await family.student.ask("GET", `/cases/${family.caseId}/tasks`);
+  const { tasks: [task] } = await family.student.ask("GET", "/session");
   expect(task.is_done).toBe(1);
 });
 
@@ -103,7 +103,7 @@ test("a note written elsewhere is shown, and stays when another mood is picked",
   await expect(page.getByLabel("一句話")).toHaveValue("手機寫的");
   await page.getByRole("button", { name: "開心", exact: true }).click();
   await expect(page.getByRole("button", { name: "開心", exact: true })).toHaveAttribute("aria-pressed", "true");
-  expect(await family.student.ask("GET", path)).toMatchObject([{ mood: "happy", note: "手機寫的" }]);
+  expect((await family.student.ask("GET", "/session")).moods).toMatchObject([{ mood: "happy", note: "手機寫的" }]);
 });
 
 test("a note half written is there again after looking at another day or view", async ({ page, family }) => {
@@ -129,7 +129,7 @@ test("of two moods picked in a row the last one is kept", async ({ page, family 
   await page.getByRole("button", { name: "生氣", exact: true }).click();
   await page.getByRole("button", { name: "開心", exact: true }).click();
   await expect(page.getByRole("button", { name: "開心", exact: true })).toHaveAttribute("aria-pressed", "true");
-  const [mood] = await family.student.ask("GET", `/cases/${family.caseId}/moods`);
+  const { moods: [mood] } = await family.student.ask("GET", "/session");
   expect(mood.mood).toBe("happy");
 });
 
@@ -192,4 +192,21 @@ test("what went wrong is said above an open dialog", async ({ page, context, fam
   // What a dialog makes inert is not hit by a press, so this looks at the layers instead.
   expect(await toast.evaluate((el) => el.matches(":popover-open"))).toBe(true);
   await expect(toast).toBeInViewport();
+});
+
+test("the tab tells which view it shows, and how much is new", async ({ page, family }) => {
+  await page.goto("/");
+  await expect(page).toHaveTitle("CosmoMate 共育星球");
+  await family.assign("散步");
+  await signIn(page, family.people.Student.username);
+  await expect(page).toHaveTitle("(1) 今天・CosmoMate");
+  await view(page, "紀錄").click();
+  await expect(page).toHaveTitle("(1) 紀錄・CosmoMate");
+  await page.getByRole("button", { name: /^通知/ }).click();
+  await page.getByRole("button", { name: "全部已讀" }).click();
+  await expect(page).toHaveTitle("紀錄・CosmoMate");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "小安的帳號" }).click();
+  await page.getByRole("button", { name: "登出" }).click();
+  await expect(page).toHaveTitle("CosmoMate 共育星球");
 });

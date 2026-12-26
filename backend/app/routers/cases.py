@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import sqlite3
 
-from app.access import require_case, require_role
+from app.access import require_active_user, require_case, require_role
 from app.cases import all_cases_json, cases_json, keep_done_count, moods_json
 from app.notifications import notifications_json
 from app.routers import routes
@@ -10,12 +10,6 @@ from app.schemas import CaseCreateRequest
 from app.tasks import comments_json, tasks_json
 from app.users import users_json
 from app.web import HTTPError, Request, to_json
-
-
-@routes.add("GET", "/cases")
-def list_cases(request: Request) -> str:
-    """The cases the user belongs to. An Admin belongs to none."""
-    return cases_json(request.conn, request.user["user_id"])
 
 
 @routes.add("GET", "/session")
@@ -50,23 +44,13 @@ def open_session(request: Request) -> str:
     return f"{{{','.join(f'"{name}":{part}' for name, part in parts.items())}}}"
 
 
-def _require_active_user(
-    conn: sqlite3.Connection, user_id: int, role: str, role_name: str
-) -> None:
-    found = conn.execute(
-        "SELECT 1 FROM users WHERE user_id = ? AND role = ? AND is_active = 1", (user_id, role)
-    ).fetchone()
-    if found is None:
-        raise HTTPError(400, f"請選擇一位啟用中的{role_name}")
-
-
 @routes.add("POST", "/cases", status=201)
 def create_case(request: Request) -> str:
     user, conn = request.user, request.conn
     body = request.read(CaseCreateRequest)
     require_role(user, "Expert", detail="只有專家可以新增 Case")
-    _require_active_user(conn, body.student_id, "Student", "學生")
-    _require_active_user(conn, body.parent_id, "Parent", "家長")
+    require_active_user(conn, body.student_id, "Student", "學生")
+    require_active_user(conn, body.parent_id, "Parent", "家長")
 
     try:
         created = conn.execute(
@@ -80,13 +64,6 @@ def create_case(request: Request) -> str:
         raise HTTPError(409, "這位學生與家長已經有一個 Case") from exc
     conn.commit()
     return cases_json(conn, user["user_id"], created.lastrowid)[1:-1]
-
-
-@routes.add("GET", "/cases/{case_id}/tasks")
-def list_case_tasks(request: Request, case_id: int) -> str:
-    user, conn = request.user, request.conn
-    require_case(conn, case_id, user)
-    return tasks_json(conn, user["user_id"], "ta.case_id", case_id)
 
 
 @routes.add("DELETE", "/cases/{case_id}/tasks", status=204)

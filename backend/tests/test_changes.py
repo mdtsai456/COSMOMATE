@@ -10,8 +10,10 @@ from pathlib import Path
 import pytest
 
 from app import taiwan
+from app.cases import cases_json
 from app.db import get_connection, init_db
 from app.migrations import STEPS
+from app.notifications import notifications_json
 from tests.conftest import TestClient, auth_header, login
 
 PLAN = {"daily_duration": "10 分鐘", "weekdays": [1, 2, 3, 4, 5, 6, 7], "weeks": 12}
@@ -25,7 +27,7 @@ def people(client: TestClient) -> dict[str, dict[str, str]]:
 
 
 def _case(client: TestClient, headers: dict[str, str]) -> dict:
-    return next(c for c in client.get("/cases", headers=headers).json() if c["case_name"] == "Case-S001")
+    return next(c for c in client.get("/session", headers=headers).json()["cases"] if c["case_name"] == "Case-S001")
 
 
 def _assign(client: TestClient, headers: dict[str, str], count: int = 1, **more) -> list[dict]:
@@ -101,7 +103,7 @@ def test_a_level_is_the_students_and_not_the_cases(client: TestClient, people) -
     }).json()
     task = _assign(client, people["expert"])[0]
     client.post(f"/tasks/{task['task_id']}/complete", headers=people["student"])
-    counts = {c["case_id"]: c["student_done_count"] for c in client.get("/cases", headers=people["student"]).json()}
+    counts = {c["case_id"]: c["student_done_count"] for c in client.get("/session", headers=people["student"]).json()["cases"]}
     assert counts == {second["case_id"]: 1, _case(client, people["student"])["case_id"]: 1}
 
 
@@ -124,13 +126,57 @@ def test_a_case_tells_how_it_is_going(client: TestClient, people) -> None:
     assert going("expert") == (0, 2, 1, 1), "what was late counts for the day it is done"
 
 
+def test_what_is_overdue_for_long_is_no_news(client: TestClient, people) -> None:
+    day = lambda ago: f"{taiwan.today() - timedelta(days=ago)} 23:59"  # noqa: E731
+    count = lambda: _case(client, people["expert"])["overdue_count"]  # noqa: E731
+    _assign(client, people["expert"], tasks=[{"title": "舊", "deadline": day(8)}, {"title": "無"}])
+    assert count() == 0
+    _assign(client, people["expert"], tasks=[{"title": "新", "deadline": day(n)} for n in (1, 7)])
+    assert count() == 2
+    kept = client.get(f"/session?case={_case(client, people['expert'])['case_id']}", headers=people["expert"])
+    assert len(kept.json()["tasks"]) == 4, "it is still in the list"
+
+
+def test_a_day_begins_at_midnight_in_taiwan(client: TestClient, people) -> None:
+    """The database keeps the time in UTC, where the day in Taiwan began at four in the afternoon."""
+    first, last = (task["task_id"] for task in _assign(client, people["expert"], count=2))
+    midnight = taiwan.midnight_in_utc(taiwan.now())
+    assert midnight.endswith(" 16:00:00")
+    with closing(get_connection()) as conn:
+        finish = "UPDATE tasks SET completed_at = datetime(?, ?) WHERE task_id = ?"
+        conn.execute(finish, (midnight, "-1 second", first))
+        conn.execute(finish, (midnight, "+0 seconds", last))
+        conn.commit()
+    case = _case(client, people["expert"])
+    assert (case["today_count"], case["today_done_count"]) == (1, 1)
+
+
+def test_a_look_at_the_page_reads_no_more_than_it_shows(client: TestClient) -> None:
+    """The page asks every few seconds, and what is behind it only ever grows."""
+    asked: list[str] = []
+    with closing(get_connection()) as conn:
+        user_id = conn.execute("SELECT user_id FROM users WHERE username = 'expert001'").fetchone()[0]
+        conn.set_trace_callback(asked.append)
+        cases_json(conn, user_id)
+        notifications_json(conn, user_id)
+        conn.set_trace_callback(None)
+        plans = [
+            " / ".join(row["detail"] for row in conn.execute(f"EXPLAIN QUERY PLAN {query}"))
+            for query in asked
+        ]
+    cases, news = plans
+    assert "COVERING INDEX idx_tasks_assignment_times" in cases
+    assert "idx_notifications_user_newest" in news
+    assert "TEMP B-TREE" not in news, "sorts every notification to show the newest"
+
+
 def test_a_plan_ends_without_what_was_finished(client: TestClient, people) -> None:
     expert, student = people["expert"], people["student"]
     tasks = _assign(client, expert, recurring={**PLAN, "weeks": 1})
     case = f"/cases/{_case(client, expert)['case_id']}"
     path = f"{case}/assignments/{tasks[0]['assignment_id']}"
     client.post(f"/tasks/{tasks[-1]['task_id']}/complete", headers=student)
-    left = lambda: client.get(f"{case}/tasks", headers=student).json()  # noqa: E731
+    left = lambda: client.get("/session", headers=student).json()["tasks"]  # noqa: E731
 
     assert client.delete(path, headers=people["parent"]).status_code == 403
     assert client.delete(path, headers=student).status_code == 403
@@ -166,8 +212,9 @@ def test_a_database_from_before_is_brought_up_to_date(
         old.executescript(Path(__file__).with_name("schema_before_versions.sql").read_text("utf-8"))
         old.executescript(
             """
-            INSERT INTO users (user_id, username, display_name, role)
-            VALUES (1, 's', '學生', 'Student'), (2, 'p', '家長', 'Parent'), (3, 'e', '專家', 'Expert');
+            INSERT INTO users (user_id, username, display_name, role, email, password_hash)
+            VALUES (1, 's', '學生', 'Student', 's@example.com', 'x'), (2, 'p', '家長', 'Parent', NULL, NULL),
+                (3, 'e', '專家', 'Expert', 'e@example.com', NULL);
             INSERT INTO cases (case_id, student_id, parent_id, expert_id) VALUES (1, 1, 2, 3);
             INSERT INTO task_assignments (assignment_id, case_id, assigned_by) VALUES (1, 1, 3), (2, 1, 3);
             INSERT INTO student_parent_links (student_id, parent_id) VALUES (1, 2);
@@ -214,6 +261,12 @@ def test_a_database_from_before_is_brought_up_to_date(
                 (None, "內容"),
             ]
             assert _shape(conn) == new
+            users = conn.execute("SELECT user_id, username, role, password_hash FROM users ORDER BY 1")
+            assert [tuple(row) for row in users] == [
+                (1, "s", "Student", "x"), (2, "p", "Parent", None), (3, "e", "Expert", None),
+            ]
+            with pytest.raises(sqlite3.IntegrityError):
+                conn.execute("DELETE FROM users WHERE user_id = 3")  # Its case still refers to it.
             assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
             conn.execute(
                 """

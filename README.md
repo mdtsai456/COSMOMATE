@@ -9,7 +9,7 @@
 | 學生 | 今天的任務與心情 | 完成任務、補寫這七天的心情、看每天的紀錄、收集夥伴 |
 | 家長 | 孩子今天的任務與心情 | 指派任務或每週計畫、留言、看每天的紀錄 |
 | 專家 | 所有 Case，需要留意的排在前面 | 新增 Case、指派、留言、看紀錄與狀態、清空任務 |
-| 管理者 | 帳號與 Case 清單 | 新增帳號、改姓名、重設密碼、停用 |
+| 管理者 | 帳號與 Case 清單 | 新增帳號、改姓名、重設密碼、停用，以及替 Case 換專家 |
 
 ## Railway 部署
 
@@ -45,7 +45,7 @@
 
 ## 帳號
 
-管理者登入網頁後，可以新增學生、家長與專家的帳號，也可以改姓名、重設密碼、停用與恢復。每個人登入後可在右上角自己更改密碼。密碼至少 8 個字元。
+管理者登入網頁後，可以新增學生、家長與專家的帳號，也可以改姓名、重設密碼、停用與恢復。每個人登入後可在右上角自己更改密碼。專家離開時，先在 Case 清單點選該 Case，把它交給另一位專家，再停用帳號。密碼至少 8 個字元。
 
 管理者帳號只能在伺服器上以命令列建立與修改，第一個管理者也是這樣建立。密碼在提示後輸入，不會留在指令紀錄裡：
 
@@ -139,31 +139,29 @@ uv run python -m app
 | POST | `/auth/login` | 登入，成功時設定 `session` cookie |
 | POST | `/auth/logout` | 登出，清除 cookie |
 | POST | `/me/password` | 更改自己的密碼（`current`、`new`） |
-| GET | `/me` | 目前使用者 |
-| GET | `/admin/users` | **Admin** 列出全部使用者（可選 `?role=`） |
 | POST | `/admin/users` | **Admin** 新增 Student／Parent／Expert |
 | PATCH | `/admin/users/{id}` | **Admin** 改姓名、重設密碼、停用或恢復；不能修改 Admin |
-| GET | `/admin/cases` | **Admin** 列出全部 cases（expert → student + parent） |
+| PATCH | `/admin/cases/{id}` | **Admin** 把 Case 交給另一位專家（`expert_id`）；任務與留言都保留，原本的專家不再看得到 |
 | GET | `/session` | 頁面所需的全部資料：使用者、cases 與各自的近況、通知，以及一個 Case（可選 `?case=`，預設最新）的任務、留言與心情。帶 `If-None-Match` 時，沒有變化就回 304 |
-| GET | `/cases` | 自己的 cases |
 | POST | `/cases` | **Expert** 新增 case（綁定 `student_id` + `parent_id`） |
 | GET | `/users?role=Student\|Parent` | **Expert／Admin** 列出可綁定的使用者 |
-| GET | `/cases/{id}/moods` | Case 心情札記列表（Student／Parent／Expert） |
 | PUT | `/cases/{id}/moods` | **僅本案 Student** 寫入／更新心情與短話；`entry_date` 預設今天，可補寫過去的日子 |
 | POST | `/cases/{id}/assignments` | Parent／Expert 派發一次性任務或每週計畫（`recurring`：星期幾、幾週、每次多久）；會通知 Student 與對方成人，一次派發只通知一則 |
-| DELETE | `/cases/{id}/assignments/{assignment_id}` | **僅當初指派人**刪除這次派發中未完成的任務；已完成的保留 |
+| DELETE | `/cases/{id}/assignments/{assignment_id}` | **僅指派人**刪除這次派發中未完成的任務；已完成的保留 |
 | DELETE | `/cases/{id}/tasks` | **Expert** 清空 Case 的任務紀錄；學生的等級保留 |
-| PATCH | `/tasks/{id}` | **僅當初指派人**更新未完成任務 |
-| DELETE | `/tasks/{id}` | **僅當初指派人**刪除任務 |
+| PATCH | `/tasks/{id}` | **僅指派人**更新未完成任務 |
+| DELETE | `/tasks/{id}` | **僅指派人**刪除任務 |
 | POST | `/tasks/{id}/complete` | Student 標記完成；會通知 Expert 與 Parent |
 | DELETE | `/tasks/{id}/complete` | Student 復原完成；該次完成的通知一併收回 |
-| GET | `/tasks/{id}/comments` | 任務留言；讀取後留言與它的通知都視為已讀 |
 | POST | `/tasks/{id}/comments` | Parent／Expert 留言或回覆主留言；會通知本案其他人，同一個任務只保留最新一則 |
+| POST | `/tasks/{id}/comments/read` | 把任務的留言與它們的通知標為已讀。`GET /tasks/{id}/comments` 做同一件事，只給更新前就開著的舊頁面用，下一版可移除 |
 | GET | `/notifications` | 目前使用者通知（可 `?unread_only=true`） |
 | POST | `/notifications/read` | 標記已讀（`{ "ids": [...] }` 或 `{}` 全部） |
 | GET | `/push/key` | 這個服務的推播公鑰 |
 | PUT／DELETE | `/push/subscription` | 開啟或關閉這台裝置的提醒（`endpoint`） |
 | GET | `/watch/students/{code}/reminders` | Apple Watch 取得學生提醒（`X-Watch-Key`，不使用 cookie） |
+
+「指派人」是當初指派任務的家長或專家。Case 換了專家之後，先前專家指派的任務由現任專家管理。
 
 `deadline` 接受 ISO 8601 的日期或日期時間：沒有時區時視為台灣時間，只有日期時視為當天 18:00，其他文字回 422。伺服器一律以台灣時間的 `YYYY-MM-DD HH:MM` 儲存與回傳。
 

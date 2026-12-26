@@ -134,12 +134,39 @@ def _remind_of_due_tasks(conn: sqlite3.Connection) -> None:
     _allow_notifications(conn, "task_assigned", "task_completed", "task_commented", "task_due")
 
 
+def _forget_emails(conn: sqlite3.Connection) -> None:
+    """Nothing ever used them. A UNIQUE column only goes with its table. The ids stay as they are, so
+    what refers to a user still does; `migrate` keeps foreign keys off meanwhile."""
+    conn.execute("DROP VIEW IF EXISTS v_case_details")
+    conn.execute(
+        """
+        CREATE TABLE users_next (
+            user_id        INTEGER PRIMARY KEY AUTOINCREMENT,
+            username       TEXT NOT NULL UNIQUE,
+            display_name   TEXT NOT NULL,
+            role           TEXT NOT NULL CHECK (role IN ('Student', 'Parent', 'Expert', 'Admin')),
+            password_hash  TEXT,
+            is_active      INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+            created_at     TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at     TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+        """
+    )
+    columns = "user_id, username, display_name, role, password_hash, is_active, created_at, updated_at"
+    conn.execute(f"INSERT INTO users_next ({columns}) SELECT {columns} FROM users")
+    conn.execute("DROP TABLE users")
+    conn.execute("ALTER TABLE users_next RENAME TO users")
+    # It repeats the start of the index that took its place.
+    conn.execute("DROP INDEX IF EXISTS idx_tasks_assignment")
+
+
 STEPS = [
     _count_changes_and_finished_tasks,
     _keep_deadlines_in_one_format,
     _drop_what_nothing_reads,
     _tell_of_comments,
     _remind_of_due_tasks,
+    _forget_emails,
 ]
 
 
@@ -148,7 +175,7 @@ def _steps_taken(conn: sqlite3.Connection) -> int:
 
 
 def _keep_copy(conn: sqlite3.Connection) -> None:
-    """Copies "app.db" to "app.before-5.db", after the number of steps it is about to have."""
+    """Copies "app.db" to "app.before-6.db", after the number of steps it is about to have."""
     path = Path(conn.execute("PRAGMA database_list").fetchone()["file"])
     copy = path.with_suffix(f".before-{len(STEPS)}{path.suffix}")
     if copy.exists():
@@ -165,6 +192,8 @@ def migrate(conn: sqlite3.Connection, schema: str) -> None:
     is_new = conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'users'").fetchone() is None
     if not is_new and _steps_taken(conn) < len(STEPS):
         _keep_copy(conn)
+        # Replacing a table would otherwise delete whatever refers to its rows.
+        conn.execute("PRAGMA foreign_keys = OFF")
         for number, step in enumerate(STEPS, start=1):
             conn.execute("BEGIN IMMEDIATE")
             # Asked again for each step: another process may be taking them too.
@@ -172,4 +201,5 @@ def migrate(conn: sqlite3.Connection, schema: str) -> None:
                 step(conn)
                 conn.execute(f"PRAGMA user_version = {number}")
             conn.commit()
+        conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(f"BEGIN; {schema}\nPRAGMA user_version = {len(STEPS)}; COMMIT;")

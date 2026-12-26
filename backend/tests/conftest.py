@@ -89,13 +89,17 @@ def auth_header(token: str) -> dict[str, str]:
     return {"Cookie": f"session={token}"}
 
 
+def opened(client: TestClient, token: str, case_id: int | None = None) -> dict:
+    """What the page shows someone, of that case or else of their newest."""
+    resp = client.get("/session", params={"case": case_id or ""}, headers=auth_header(token))
+    assert resp.status_code == 200, resp.text
+    shown = resp.json()
+    assert case_id in (None, shown.get("case_id")), "not a case of theirs"
+    return shown
+
+
 def primary_case_id(client: TestClient, token: str) -> int:
     """Return Case-S001 when visible, otherwise the first listed case."""
-    resp = client.get("/cases", headers=auth_header(token))
-    assert resp.status_code == 200, resp.text
-    cases = resp.json()
-    assert len(cases) >= 1
-    for case in cases:
-        if case["case_name"] == "Case-S001":
-            return int(case["case_id"])
-    return int(cases[0]["case_id"])
+    cases = opened(client, token)["cases"]
+    named = [case for case in cases if case["case_name"] == "Case-S001"]
+    return (named or cases)[0]["case_id"]

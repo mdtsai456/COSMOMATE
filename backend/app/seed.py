@@ -247,14 +247,11 @@ def seed_accounts(conn: sqlite3.Connection) -> list[int]:
     password_hash = hash_password(SEED_PASSWORD) if missing else ""
     conn.executemany(
         """
-        INSERT INTO users (username, display_name, role, email, password_hash)
-        VALUES (?, ?, ?, ?, ?)
+        INSERT INTO users (username, display_name, role, password_hash)
+        VALUES (?, ?, ?, ?)
         ON CONFLICT (username) DO NOTHING
         """,
-        [
-            (username, name, role, f"{username}@example.com", password_hash)
-            for username, name, role in missing
-        ],
+        [(*user, password_hash) for user in missing],
     )
     user_ids = {
         row["username"]: row["user_id"]

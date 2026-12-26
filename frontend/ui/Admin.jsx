@@ -97,6 +97,61 @@ function Account({ user }) {
   );
 }
 
+const isOff = (userId) => !state.session.users.find((u) => u.user_id === userId)?.is_active;
+
+/** Gives a case to another expert, as when the one it has leaves. */
+function HandOver({ caseId }) {
+  const c = state.session.cases.find((one) => one.case_id === caseId);
+  const experts = state.session.users.filter(
+    (u) => u.role === "Expert" && (u.is_active || u.user_id === c.expert_id)
+  );
+  const save = async ({ expert_id }) => {
+    const id = Number(expert_id);
+    const close = closer();
+    if (id !== c.expert_id) {
+      await change(() => api(`/admin/cases/${caseId}`, { method: "PATCH", body: { expert_id: id } }));
+      say(`${caseTitle(c)} 已交給 ${experts.find((u) => u.user_id === id).display_name}`, true);
+    }
+    close();
+  };
+  return (
+    <Dialog title={caseTitle(c)}>
+      <p class="note">
+        學生 {c.student_name}，家長 {c.parent_name}
+      </p>
+      <Form onSend={save} action="儲存">
+        <label>
+          專家
+          <select name="expert_id">
+            {experts.map((u) => (
+              <option key={u.user_id} value={u.user_id} selected={u.user_id === c.expert_id}>
+                {u.display_name}（{u.username}{u.is_active ? "" : "，已停用"}）
+              </option>
+            ))}
+          </select>
+          <small class="note">換人之後，任務、留言與紀錄都會保留，由新的專家接手；原本的專家不再看得到。</small>
+        </label>
+      </Form>
+    </Dialog>
+  );
+}
+
+function Case({ item: c }) {
+  return (
+    <li>
+      <button type="button" onClick={() => openOverlay((key) => <HandOver key={key} caseId={c.case_id} />)}>
+        <strong>{caseTitle(c)}</strong>
+        <span>學生 {c.student_name}</span>
+        <span>家長 {c.parent_name}</span>
+        <span>
+          專家 {c.expert_name}
+          {isOff(c.expert_id) && <small class="is-late">（已停用）</small>}
+        </span>
+      </button>
+    </li>
+  );
+}
+
 export function AdminView() {
   const [role, setRole] = useState("");
   const [search, setSearch] = useState("");
@@ -138,16 +193,7 @@ export function AdminView() {
       <h2>Case</h2>
       {cases.length ? (
         <LongList class="rows" items={cases} size={50} unit="個">
-          {(c) => (
-            <li key={c.case_id}>
-              <div>
-                <strong>{caseTitle(c)}</strong>
-                <span>學生 {c.student_name}</span>
-                <span>家長 {c.parent_name}</span>
-                <span>專家 {c.expert_name}</span>
-              </div>
-            </li>
-          )}
+          {(c) => <Case key={c.case_id} item={c} />}
         </LongList>
       ) : (
         <p class="card empty">專家新增 Case 之後，會列在這裡</p>

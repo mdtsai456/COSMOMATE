@@ -3,10 +3,12 @@ import { api } from "../js/api.js";
 import { deadlineInputValue, dueLabel, formatTime } from "../js/dates.js";
 import { isDone } from "../js/progress.js";
 import {
-  change, closeOverlay, closer, finish, isStudent, me, openOverlay, ROLE_NAMES, state, taskOf,
+  change, closeOverlay, closer, currentCase, drafts, finish, isStudent, me, openOverlay, ROLE_NAMES, sendDraft, sending, state,
+  taskOf,
 } from "../js/store.js";
+import { DeadlineField } from "./Assign.jsx";
 import { Dialog, Form } from "./Dialog.jsx";
-import { ErrorText, Icon, Portrait, Sparks, useRequest } from "./parts.jsx";
+import { ErrorText, Icon, Portrait, Sparks, useDraft, useRequest } from "./parts.jsx";
 
 const PICTURES = 9;
 
@@ -120,39 +122,41 @@ function Comment({ comment, onReply, children }) {
   );
 }
 
-/**
- * Only comments that answer none can be answered. Students read them, and do not write.
- * `drafts` is a ref to what is being written, by the comment it answers. It outlives this thread,
- * which goes while the task is edited.
- */
-function Comments({ task, drafts, setDrafts }) {
-  const [answering, setAnswering] = useState(null);
+/** Only comments that answer none can be answered. Students read them, and do not write. */
+function Comments({ task }) {
+  const path = `/tasks/${task.task_id}/comments`;
+  const all = state.session.comments.filter((c) => c.task_id === task.task_id);
+  /** Each answer is a draft of its own. One that was begun is gone on with. */
+  const about = (id) => (id ? `${path} ${id}` : path);
+  const [answering, setAnswering] = useState(
+    () => all.find((c) => drafts.has(about(c.comment_id)))?.comment_id ?? null
+  );
+  const draft = about(answering);
+  const [written, write] = useDraft(draft, "");
   const thread = useRef(null);
   useEffect(() => {
     if (answering) thread.current.querySelector("textarea").focus();
   }, [answering]);
-  const all = state.session.comments.filter((c) => c.task_id === task.task_id);
   const canWrite = !isStudent();
-  const draft = answering ?? "new";
-  const write = (content) => setDrafts((all) => ({ ...all, [draft]: content }));
   const send = async ({ content }) => {
     if (!content.trim()) throw new Error("請先寫下留言");
-    const sent = drafts.current[draft];
-    await change(() =>
-      api(`/tasks/${task.task_id}/comments`, {
+    await sendDraft(draft, () =>
+      api(path, {
         method: "POST",
         body: { content, parent_comment_id: answering },
       })
     );
     // What was written on while it was sent stays.
-    if (drafts.current[draft] !== sent) return;
-    write("");
-    setAnswering((now) => (now === answering ? null : now));
+    if (!drafts.has(draft)) setAnswering((now) => (now === answering ? null : now));
+  };
+  const callOff = () => {
+    drafts.delete(draft);
+    setAnswering(null);
   };
   const box = (label, onCancel = null) => (
-    <Form key={label} onSend={send} action="送出" onCancel={onCancel} small>
+    <Form key={label} onSend={send} action="送出" onCancel={onCancel} disabled={sending.has(draft)} small>
       <textarea name="content" rows="2" required maxLength="2000" aria-label={label} placeholder={label}
-        value={drafts.current[draft] ?? ""} onInput={(e) => write(e.currentTarget.value)} />
+        value={written} onInput={(e) => write(e.currentTarget.value)} />
     </Form>
   );
   return (
@@ -168,7 +172,7 @@ function Comments({ task, drafts, setDrafts }) {
                 <Comment key={r.comment_id} comment={r} />
               ))}
             </ul>
-            {answering === c.comment_id && box("回覆這則留言", () => setAnswering(null))}
+            {answering === c.comment_id && box("回覆這則留言", callOff)}
           </Comment>
         ))}
       </ul>
@@ -178,6 +182,8 @@ function Comments({ task, drafts, setDrafts }) {
 }
 
 function EditTask({ task, onDone }) {
+  // Null until it is changed here: one that is changed elsewhere shows as it comes in.
+  const [deadline, setDeadline] = useState(null);
   const save = async (now) => {
     const was = { title: task.title, content: task.content ?? "", deadline: deadlineInputValue(task.deadline) };
     const body = Object.fromEntries(Object.entries(now).filter(([name, value]) => value !== was[name]));
@@ -196,10 +202,7 @@ function EditTask({ task, onDone }) {
         內容
         <textarea name="content" rows="3" maxLength="2000" defaultValue={task.content ?? ""} />
       </label>
-      <label>
-        截止時間
-        <input name="deadline" type="datetime-local" defaultValue={deadlineInputValue(task.deadline)} />
-      </label>
+      <DeadlineField label="截止時間" value={deadline ?? deadlineInputValue(task.deadline)} onChange={setDeadline} />
     </Form>
   );
 }
@@ -242,17 +245,14 @@ function DeleteTask({ task, onCancel }) {
 
 function TaskDialog({ taskId }) {
   const [doing, setDoing] = useState("reading");
-  const [written, setDrafts] = useState({});
-  const drafts = useRef(written);
-  drafts.current = written;
   const task = taskOf(taskId);
   // Kept for its last words, in case someone else deletes it while it is read.
   const last = useRef(task);
   last.current = task ?? last.current;
   const unread = task?.unread_comment_count;
   useEffect(() => {
-    // Reading them is what marks them read. What fails is tried again when there are more.
-    if (unread) change(() => api(`/tasks/${taskId}/comments`)).catch(() => {});
+    // What fails is tried again when there are more.
+    if (unread) change(() => api(`/tasks/${taskId}/comments/read`, { method: "POST" })).catch(() => {});
   }, [unread]);
 
   if (!task) {
@@ -277,7 +277,9 @@ function TaskDialog({ taskId }) {
       </Dialog>
     );
   }
-  const isMine = task.assigned_by === me().user_id && !isDone(task);
+  // What the parent did not assign is the expert's, also when it was another expert at the time.
+  const { parent_id, expert_id } = currentCase();
+  const isMine = me().user_id === (task.assigned_by === parent_id ? parent_id : expert_id);
   return (
     <Dialog title={task.title} light={isStudent()}>
       <p class="task-meta">
@@ -289,7 +291,7 @@ function TaskDialog({ taskId }) {
       </p>
       {task.content && <p class="task-text">{task.content}</p>}
       {isStudent() && <FinishButton task={task} />}
-      {isMine && (
+      {isMine && !isDone(task) && (
         <div class="task-tools">
           <button type="button" class="btn btn--quiet btn--small" onClick={() => setDoing("editing")}>
             編輯
@@ -299,7 +301,7 @@ function TaskDialog({ taskId }) {
           </button>
         </div>
       )}
-      <Comments task={task} drafts={drafts} setDrafts={setDrafts} />
+      <Comments task={task} />
     </Dialog>
   );
 }

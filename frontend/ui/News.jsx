@@ -5,7 +5,8 @@ import { newsText } from "../js/news.js";
 import { change, closeOverlay, go, openOverlay, say, state, taskOf } from "../js/store.js";
 import { openTask } from "./Tasks.jsx";
 
-export const unreadNews = () => state.session.notifications.filter((n) => !n.is_read);
+/** An Admin is told of nothing. */
+export const unreadNews = () => state.session.notifications?.filter((n) => !n.is_read) ?? [];
 
 const read = (ids) =>
   change(() => api("/notifications/read", { method: "POST", body: ids ? { ids } : {} })).catch((error) =>

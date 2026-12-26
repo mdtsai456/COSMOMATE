@@ -1,16 +1,30 @@
 import { useEffect, useState } from "preact/hooks";
 import { api } from "../js/api.js";
-import { dayLabel, planDays, todayKey, WEEKDAYS } from "../js/dates.js";
-import { change, closer, go, say, set, state } from "../js/store.js";
+import { dayLabel, hasPassed, planDays, todayKey, WEEKDAYS } from "../js/dates.js";
+import { change, closer, go, say, sendDraft, sending, set, state } from "../js/store.js";
 import { Dialog, Form } from "./Dialog.jsx";
-import { ErrorText } from "./parts.jsx";
+import { ErrorText, useDraft } from "./parts.jsx";
 
 /** Monday first, as a plan counts them. */
 const WEEK = [1, 2, 3, 4, 5, 6, 7];
 
+/** When a task is due. One that is over already is most likely a slip, and still may be meant. */
+export function DeadlineField({ label, value, onChange }) {
+  return (
+    <label>
+      {label}
+      <input name="deadline" type="datetime-local" value={value} onInput={(e) => onChange(e.currentTarget.value)} />
+      <small class="note is-late" role="status">
+        {value && hasPassed(value) && "這個時間已經過了，任務會直接顯示為逾期。"}
+      </small>
+    </label>
+  );
+}
+
 function Plan({ plan, onChange }) {
   const { start, weekdays, weeks, time } = plan;
   const days = start && weeks >= 1 && weeks <= 12 ? planDays(start, weekdays, weeks) : [];
+  const late = time ? days.filter((day) => hasPassed(`${day} ${time}`)).length : 0;
   const field = (name, read = String) => ({
     value: plan[name],
     onInput: (e) => onChange({ [name]: read(e.currentTarget.value) }),
@@ -48,20 +62,32 @@ function Plan({ plan, onChange }) {
         {days.length
           ? `共 ${days.length} 次：${dayLabel(days[0])}開始，${dayLabel(days.at(-1))}結束，都在 ${time} 截止。`
           : "請至少選一天。"}
+        {late > 0 && <span class="is-late">其中 {late} 次的時間已經過了，會直接顯示為逾期。</span>}
       </p>
     </div>
   );
 }
 
-/** One task, or a plan that repeats it over several weeks. */
+/** One task, or a plan that repeats it over several weeks. What was filled in outlives the dialog. */
 export function AssignDialog({ caseId }) {
-  const [isPlan, setIsPlan] = useState(false);
-  const [plan, setPlan] = useState({ start: todayKey(), weekdays: [1, 3, 5], weeks: 4, time: "18:00", duration: "" });
-  const assign = async ({ title, content, deadline }) => {
+  const path = `/cases/${caseId}/assignments`;
+  const [task, write] = useDraft(path, {
+    title: "",
+    content: "",
+    deadline: "",
+    isPlan: false,
+    // Null for today, whichever day that is by then.
+    plan: { start: null, weekdays: [1, 3, 5], weeks: 4, time: "18:00", duration: "" },
+  });
+  const { title, content, deadline, isPlan } = task;
+  const plan = { ...task.plan, start: task.plan.start ?? todayKey() };
+  const fill = (part) => write({ ...task, ...part });
+  const field = (name) => ({ name, value: task[name], onInput: (e) => fill({ [name]: e.currentTarget.value }) });
+  const assign = async () => {
     const due = isPlan ? `${plan.start}T${plan.time}` : deadline;
     const close = closer();
-    const { tasks } = await change(() =>
-      api(`/cases/${caseId}/assignments`, {
+    const { tasks } = await sendDraft(path, () =>
+      api(path, {
         method: "POST",
         body: {
           tasks: [{ title, content, deadline: due || null }],
@@ -76,30 +102,27 @@ export function AssignDialog({ caseId }) {
   };
   return (
     <Dialog title="指派任務">
-      <Form onSend={assign} action="指派" disabled={isPlan && !plan.weekdays.length}>
+      <Form onSend={assign} action="指派" disabled={sending.has(path) || (isPlan && !plan.weekdays.length)}>
         <label>
           標題
-          <input name="title" required maxLength="200" placeholder="例如：專注力訓練" />
+          <input {...field("title")} required maxLength="200" placeholder="例如：專注力訓練" />
         </label>
         <label>
           內容（選填）
-          <textarea name="content" rows="3" maxLength="2000" placeholder="要做什麼、怎麼算完成" />
+          <textarea {...field("content")} rows="3" maxLength="2000" placeholder="要做什麼、怎麼算完成" />
         </label>
         <div class="segments" role="group" aria-label="多久一次">
-          <button type="button" aria-pressed={!isPlan} onClick={() => setIsPlan(false)}>
+          <button type="button" aria-pressed={!isPlan} onClick={() => fill({ isPlan: false })}>
             只做一次
           </button>
-          <button type="button" aria-pressed={isPlan} onClick={() => setIsPlan(true)}>
+          <button type="button" aria-pressed={isPlan} onClick={() => fill({ isPlan: true })}>
             每週重複
           </button>
         </div>
         {isPlan ? (
-          <Plan plan={plan} onChange={(part) => setPlan({ ...plan, ...part })} />
+          <Plan plan={plan} onChange={(part) => fill({ plan: { ...task.plan, ...part } })} />
         ) : (
-          <label>
-            截止時間（選填）
-            <input name="deadline" type="datetime-local" />
-          </label>
+          <DeadlineField label="截止時間（選填）" value={deadline} onChange={(value) => fill({ deadline: value })} />
         )}
       </Form>
     </Dialog>

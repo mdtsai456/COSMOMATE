@@ -22,6 +22,12 @@ def as_deadline(when: datetime) -> str:
     return when.isoformat(" ", "minutes")
 
 
+def midnight_in_utc(when: datetime) -> str:
+    """When the day began, as the database writes a timestamp: "2026-12-25 16:00:00"."""
+    midnight = datetime.combine(when.astimezone(TAIWAN_TIME).date(), time(), TAIWAN_TIME)
+    return midnight.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+
+
 def read_deadline(text: str) -> str:
     """A deadline from an ISO 8601 day, or day and time. Raises ValueError for anything else."""
     try:

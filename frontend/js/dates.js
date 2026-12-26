@@ -51,6 +51,9 @@ export const dayLabel = (key) => `${shortDay(key)}（${WEEKDAYS[fromKey(key).get
 /** The server keeps deadlines as "2026-12-26 18:00". A task without one has null. */
 export const deadlineKey = (deadline) => deadline?.slice(0, 10) ?? null;
 
+/** Whether that time is over, given as the server or a datetime-local input writes it. */
+export const hasPassed = (deadline, now = new Date()) => deadline.replace("T", " ") < taiwanClock(now);
+
 const NEARBY = { "-1": "昨天", 0: "今天", 1: "明天" };
 
 /**
@@ -59,14 +62,13 @@ const NEARBY = { "-1": "昨天", 0: "今天", 1: "明天" };
  */
 export function dueLabel(deadline, now = new Date()) {
   const [day, time] = deadline.split(" ");
-  const clock = taiwanClock(now);
   const today = todayKey(now);
   const date = fromKey(day);
   const nearby = NEARBY[Math.round((date - fromKey(today)) / 86_400_000)];
   const year = day.slice(0, 4) === today.slice(0, 4) ? "" : `${date.getFullYear()}/`;
   return {
     text: `${nearby ? `${nearby} ` : `${year}${dayLabel(day)}`}${time}`,
-    state: deadline < clock ? "overdue" : day === today ? "today" : "",
+    state: hasPassed(deadline, now) ? "overdue" : day === today ? "today" : "",
   };
 }
 

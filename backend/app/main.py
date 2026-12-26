@@ -10,7 +10,6 @@ import sqlite3
 import zlib
 from collections.abc import Coroutine
 from contextlib import closing
-from pathlib import Path
 from typing import Any
 
 from app.auth import current_user
@@ -25,7 +24,6 @@ from app.site import Site
 from app.web import HTTPError, Request, Response, path_values, to_json
 
 log = logging.getLogger("cosmomate")
-OPENAPI = Path(__file__).with_name("openapi.json")
 COMPRESS_FROM = 1024
 # What the endpoints answer is about people, so no browser or proxy keeps a copy.
 PRIVATE = {"cache-control": "no-store", "x-content-type-options": "nosniff"}
@@ -39,11 +37,6 @@ def health(_request: Request) -> str:
 @routes.add("GET", "/app", public=True)
 def redirect_old_address(_request: Request) -> Response:
     return Response(status=307, headers={"location": "/"})
-
-
-@routes.add("GET", "/openapi.json", public=True)
-def openapi(_request: Request) -> Response:
-    return Response(OPENAPI.read_bytes())
 
 
 def refuse(error: HTTPError) -> Response:

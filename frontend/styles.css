@@ -283,6 +283,11 @@ select {
   font-size: 0.875rem;
 }
 
+.is-late,
+.rows .is-late {
+  color: var(--danger);
+}
+
 .empty {
   padding: 1.1rem;
   text-align: center;
@@ -2110,7 +2115,7 @@ figcaption {
   border-top: 1px solid var(--line);
 }
 
-.rows :is(button, div) {
+.rows button {
   display: grid;
   grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
   align-items: center;
@@ -2669,7 +2674,7 @@ figcaption {
     width: min(100%, 104px);
   }
 
-  .rows :is(button, div) {
+  .rows button {
     grid-template-columns: minmax(0, 1fr) auto;
   }
 

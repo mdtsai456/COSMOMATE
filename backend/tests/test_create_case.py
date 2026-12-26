@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 
-from tests.conftest import TestClient, auth_header, login
+from tests.conftest import TestClient, auth_header, login, opened
 
 
 def test_expert_lists_students_and_parents(client: TestClient) -> None:
@@ -43,8 +43,8 @@ def test_expert_creates_case_binding_parent_and_student(client: TestClient) -> N
     assert body["parent_id"] == parent["user_id"]
     assert body["expert_name"]
 
-    listed = client.get("/cases", headers=auth_header(expert))
-    assert any(c["case_id"] == body["case_id"] for c in listed.json())
+    listed = opened(client, expert)["cases"]
+    assert any(c["case_id"] == body["case_id"] for c in listed)
 
     dup = client.post(
         "/cases",

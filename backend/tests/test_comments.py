@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 
-from tests.conftest import TestClient, auth_header, login, primary_case_id
+from tests.conftest import TestClient, auth_header, login, opened, primary_case_id
 
 
 def _create_task(client: TestClient, token: str, case_id: int, title: str = "留言任務") -> int:
@@ -63,16 +63,10 @@ def test_expert_parent_comment_and_reply_student_read_only(client: TestClient) -
     )
     assert student_post.status_code == 403
 
-    thread = client.get(
-        f"/tasks/{task_id}/comments",
-        headers=auth_header(student),
-    )
-    assert thread.status_code == 200
-    body = thread.json()
-    assert len(body) == 1
-    assert body[0]["content"] == "完成得很好"
-    assert len(body[0]["replies"]) == 1
-    assert body[0]["replies"][0]["content"] == "謝謝老師"
+    thread = opened(client, student, case_id)["comments"]
+    assert [(line["content"], line["parent_comment_id"]) for line in thread] == [
+        ("完成得很好", None), ("謝謝老師", comment_id),
+    ]
 
 
 def test_can_comment_on_open_task(client: TestClient) -> None:
@@ -85,9 +79,8 @@ def test_can_comment_on_open_task(client: TestClient) -> None:
         json={"content": "先提醒一下"},
     )
     assert resp.status_code == 201, resp.text
-    listed = client.get(f"/cases/{case_id}/tasks", headers=auth_header(expert))
-    assert listed.status_code == 200
-    task = next(t for t in listed.json() if t["task_id"] == task_id)
+    listed = opened(client, expert, case_id)["tasks"]
+    task = next(t for t in listed if t["task_id"] == task_id)
     assert task["comment_count"] == 1
     assert task["unread_comment_count"] == 0
 
@@ -105,21 +98,34 @@ def test_unread_clears_after_viewing_comments(client: TestClient) -> None:
     )
     assert created.status_code == 201, created.text
 
-    before = client.get(f"/cases/{case_id}/tasks", headers=auth_header(parent))
-    task = next(t for t in before.json() if t["task_id"] == task_id)
+    before = opened(client, parent, case_id)["tasks"]
+    task = next(t for t in before if t["task_id"] == task_id)
     assert task["comment_count"] == 1
     assert task["unread_comment_count"] == 1
 
-    viewed = client.get(f"/tasks/{task_id}/comments", headers=auth_header(parent))
-    assert viewed.status_code == 200
+    viewed = client.post(f"/tasks/{task_id}/comments/read", headers=auth_header(parent))
+    assert viewed.status_code == 204
 
-    after = client.get(f"/cases/{case_id}/tasks", headers=auth_header(parent))
-    task = next(t for t in after.json() if t["task_id"] == task_id)
+    after = opened(client, parent, case_id)["tasks"]
+    task = next(t for t in after if t["task_id"] == task_id)
     assert task["comment_count"] == 1
     assert task["unread_comment_count"] == 0
 
 
-def test_outsider_cannot_see_comments(client: TestClient) -> None:
+def test_a_page_from_before_still_marks_comments_read(client: TestClient) -> None:
+    """One that was open when the server was renewed goes on until it is loaded again."""
+    expert, parent = login(client, "expert001"), login(client, "parent001")
+    case_id = primary_case_id(client, expert)
+    path = f"/tasks/{_create_task(client, expert, case_id)}/comments"
+    client.post(path, headers=auth_header(expert), json={"content": "請看"})
+    assert client.get(path, headers=auth_header(login(client, "expert002"))).status_code == 404
+    assert client.get(path, headers=auth_header(parent)).status_code == 204
+    shown = opened(client, parent, case_id)
+    assert [task["unread_comment_count"] for task in shown["tasks"]] == [0]
+    assert all(n["is_read"] for n in shown["notifications"] if n["type"] == "task_commented")
+
+
+def test_an_outsider_neither_reads_nor_writes_comments(client: TestClient) -> None:
     expert = login(client, "expert001")
     other = login(client, "expert002")
     student = login(client, "student001")
@@ -131,11 +137,10 @@ def test_outsider_cannot_see_comments(client: TestClient) -> None:
         headers=auth_header(expert),
         json={"content": "內部留言"},
     )
-    hidden = client.get(
-        f"/tasks/{task_id}/comments",
-        headers=auth_header(other),
-    )
-    assert hidden.status_code == 404
+    assert opened(client, other)["comments"] == []
+    for path, body in (("comments/read", None), ("comments", {"content": "路過"})):
+        hidden = client.post(f"/tasks/{task_id}/{path}", headers=auth_header(other), json=body)
+        assert hidden.status_code == 404
 
 
 def test_comment_is_trimmed_and_a_blank_one_refused(client: TestClient) -> None:
@@ -166,7 +171,7 @@ def test_a_comment_is_told_once_until_it_is_read(client: TestClient) -> None:
     assert told("expert") == told("student") == [("Parent", 0)]
     assert told("parent") == [], "nobody is told of their own comment"
 
-    client.get(path, headers=people["expert"])
+    client.post(f"{path}/read", headers=people["expert"])
     assert told("expert") == [("Parent", 1)]
     assert told("student") == [("Parent", 0)], "reading is each person's own"
 

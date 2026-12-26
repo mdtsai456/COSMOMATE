@@ -8,7 +8,7 @@ from hashlib import sha256
 
 import pytest
 
-from tests.conftest import TestClient, auth_header, login, primary_case_id
+from tests.conftest import TestClient, auth_header, login, opened, primary_case_id
 
 def test_health(client: TestClient) -> None:
     resp = client.get("/health")
@@ -96,19 +96,15 @@ def test_old_address_redirects_to_the_page(client: TestClient) -> None:
 
 def test_student_current_dashboard_flow(client: TestClient) -> None:
     student = login(client, "student001")
-    me = client.get("/me", headers=auth_header(student))
-    assert me.status_code == 200
-    assert me.json()["role"] == "Student"
-    assert me.json()["display_name"] == "學生 A"
+    me = opened(client, student)["user"]
+    assert me["role"] == "Student"
+    assert me["display_name"] == "學生 A"
 
     case_id = primary_case_id(client, student)
-    empty = client.get(f"/cases/{case_id}/moods", headers=auth_header(student))
-    assert empty.status_code == 200
-    assert empty.json() == []
+    empty = opened(client, student, case_id)["moods"]
+    assert empty == []
 
-    tasks = client.get(f"/cases/{case_id}/tasks", headers=auth_header(student))
-    assert tasks.status_code == 200
-
+    tasks = opened(client, student, case_id)["tasks"]
     today = date.today().isoformat()
     saved = client.put(
         f"/cases/{case_id}/moods",
@@ -116,6 +112,6 @@ def test_student_current_dashboard_flow(client: TestClient) -> None:
         json={"mood": "happy", "note": "今天還不錯", "entry_date": today},
     )
     assert saved.status_code == 200, saved.text
-    listed = client.get(f"/cases/{case_id}/moods", headers=auth_header(student))
-    assert listed.json()[0]["mood"] == "happy"
-    assert listed.json()[0]["note"] == "今天還不錯"
+    listed = opened(client, student, case_id)["moods"]
+    assert listed[0]["mood"] == "happy"
+    assert listed[0]["note"] == "今天還不錯"

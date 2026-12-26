@@ -1,3 +1,4 @@
+import { useLayoutEffect } from "preact/hooks";
 import { caseTitle, currentCase, go, me, openOverlay, state, VIEWS_OF } from "../js/store.js";
 import { AccountDialog } from "./Account.jsx";
 import { AchievementsView } from "./Achievements.jsx";
@@ -70,7 +71,7 @@ function CasePicker() {
 function TopBar({ hasCase }) {
   const { role, display_name: name } = me();
   const isAdmin = role === "Admin";
-  const unread = isAdmin ? 0 : unreadNews().length;
+  const unread = unreadNews().length;
   return (
     <header class="top">
       <svg class="logo" role="img" aria-label="COSMOMATE">
@@ -105,10 +106,24 @@ function TopBar({ hasCase }) {
   );
 }
 
+/** The page's name as it was built. The name of the tab goes back to it when the user signs out. */
+const NAME = document.title;
+
+/** Names the tab after what it shows, so that news is seen from another tab. */
+function useTitle(label) {
+  const unread = unreadNews().length;
+  const title = `${unread ? `(${unread}) ` : ""}${label}・CosmoMate`;
+  useLayoutEffect(() => {
+    document.title = title;
+  }, [title]);
+  useLayoutEffect(() => () => (document.title = NAME), []);
+}
+
 export function App() {
   const isAdmin = me().role === "Admin";
   const hasCase = !isAdmin && Boolean(currentCase());
-  const { View } = VIEWS[state.view];
+  const { label, View } = VIEWS[state.view];
+  useTitle(label);
   return (
     <>
       <TopBar hasCase={hasCase} />

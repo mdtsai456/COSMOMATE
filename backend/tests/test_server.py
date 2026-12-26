@@ -7,13 +7,14 @@ import socket
 import sqlite3
 import time
 from contextlib import closing
+from pathlib import Path
 
 import pytest
 
 from app import server, taiwan
 from app.db import get_db_path
 from app.routers import routes
-from tests.conftest import TestClient, auth_header, login
+from tests.conftest import TestClient, auth_header, login, opened
 
 HELLO = b"GET /health HTTP/1.1\r\nHost: x\r\n\r\n"
 BYE = b"GET /health HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"
@@ -110,19 +111,19 @@ def test_who_stops_reading_is_let_go(client: TestClient) -> None:
 
 def test_a_locked_database_keeps_only_those_who_write_waiting(client: TestClient) -> None:
     headers = auth_header(login(client, "student001"))
-    path = f"/cases/{client.get('/cases', headers=headers).json()[0]['case_id']}/moods"
+    path = f"/cases/{client.get('/session', headers=headers).json()['case_id']}/moods"
     mood = {"mood": "happy", "entry_date": taiwan.today().isoformat()}
     with closing(sqlite3.connect(get_db_path(), isolation_level=None)) as other:
         other.execute("BEGIN IMMEDIATE")
         other.execute("UPDATE users SET display_name = 'x'")
-        assert client.get("/me", headers=headers).json()["display_name"] == "學生 A"
+        assert client.get("/session", headers=headers).json()["user"]["display_name"] == "學生 A"
         assert client.put(path, headers=headers, json=mood).status_code == 503
         other.execute("ROLLBACK")
     assert client.put(path, headers=headers, json=mood).status_code == 200
 
 
-@pytest.mark.parametrize("path", ["/docs", "/redoc"])
-def test_nothing_runs_scripts_of_other_sites_here(client: TestClient, path: str) -> None:
+@pytest.mark.parametrize("path", ["/docs", "/redoc", "/openapi.json"])
+def test_how_it_is_made_is_told_to_nobody_here(client: TestClient, path: str) -> None:
     assert client.get(path).status_code == 404
 
 
@@ -148,9 +149,9 @@ def test_the_login_is_kept_where_no_script_reads_it(client: TestClient) -> None:
     client.cookies.clear()
 
     assert client.post("/auth/login", json=who).status_code == 204
-    assert client.get("/me").status_code == 200, "the cookie alone is enough"
+    assert client.get("/session").status_code == 200, "the cookie alone is enough"
     client.post("/auth/logout")
-    assert client.get("/me").status_code == 401
+    assert client.get("/session").status_code == 401
 
 
 @pytest.mark.parametrize(("site", "status"), [
@@ -170,8 +171,8 @@ def test_people_change_their_own_password(client: TestClient) -> None:
     changed = change(current="password123", new="a-new-secret")
     assert changed.status_code == 204
     client.cookies.clear()
-    assert client.get("/me", headers=before).status_code == 401, "other logins end"
-    assert client.get("/me", headers=auth_header(changed.cookies["session"])).status_code == 200
+    assert client.get("/session", headers=before).status_code == 401, "other logins end"
+    assert client.get("/session", headers=auth_header(changed.cookies["session"])).status_code == 200
     login(client, "student001", "a-new-secret")
 
 
@@ -183,40 +184,35 @@ def test_head_tells_the_length_without_the_body(client: TestClient) -> None:
 
 
 def test_a_wrong_method_is_told_which_ones_there_are(client: TestClient) -> None:
-    resp = client.request("PATCH", "/cases")
+    resp = client.request("PUT", "/tasks/1")
     assert resp.status_code == 405
-    assert set(resp.headers["allow"].split(", ")) == {"GET", "POST"}
+    assert set(resp.headers["allow"].split(", ")) == {"PATCH", "DELETE"}
 
 
-def test_the_documentation_lists_every_endpoint(client: TestClient) -> None:
-    documented = client.get("/openapi.json").json()["paths"]
+def test_the_documentation_lists_every_endpoint() -> None:
+    text = Path(server.__file__).with_name("openapi.json").read_text("utf-8")
+    documented = json.loads(text)["paths"]
     listed = {(m.upper(), path) for path, methods in documented.items() for m in methods}
-    ours = {(m, path.replace(":text}", "}")) for m, path in routes.listed if path != "/openapi.json"}
+    ours = {(m, path.replace(":text}", "}")) for m, path in routes.listed}
     assert listed == ours
 
 
 def test_one_answer_opens_the_page(client: TestClient) -> None:
-    headers = auth_header(login(client, "expert001"))
-    ask = lambda path: client.get(path, headers=headers).json()  # noqa: E731
-    cases = ask("/cases")
+    token = login(client, "expert001")
+    cases = opened(client, token)["cases"]
     assert len(cases) > 1
     for case in cases:
-        case_id = case["case_id"]
-        assert ask(f"/session?case={case_id}") == {
-            "user": ask("/me"),
-            "cases": cases,
-            "notifications": ask("/notifications"),
-            "case_id": case_id,
-            "tasks": ask(f"/cases/{case_id}/tasks"),
-            "comments": [],
-            "moods": ask(f"/cases/{case_id}/moods"),
-        }
+        shown = opened(client, token, case["case_id"])
+        assert shown["user"]["username"] == "expert001"
+        assert shown["cases"] == cases
+        assert (shown["tasks"], shown["comments"], shown["moods"]) == ([], [], [])
+        assert shown["notifications"] == client.get("/notifications", headers=auth_header(token)).json()
 
 
 @pytest.mark.parametrize("asked", ["", "?case=", "?case=999999", "?case=abc", "?case=1%20OR%201"])
 def test_a_case_the_user_lacks_opens_the_newest_of_theirs(client: TestClient, asked: str) -> None:
     headers = auth_header(login(client, "student001"))
-    mine = [case["case_id"] for case in client.get("/cases", headers=headers).json()]
+    mine = [case["case_id"] for case in client.get("/session", headers=headers).json()["cases"]]
     opened = client.get(f"/session{asked}", headers=headers).json()
     assert opened["case_id"] == max(mine)
     assert json.dumps(opened["tasks"]) == "[]"

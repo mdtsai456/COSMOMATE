@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 
-from tests.conftest import TestClient, auth_header, login, primary_case_id
+from tests.conftest import TestClient, auth_header, login, opened, primary_case_id
 
 
 def _case_id(client: TestClient, token: str) -> int:
@@ -28,9 +28,8 @@ def _create_task(
 
 def test_expert_list_cases(client: TestClient) -> None:
     token = login(client, "expert001")
-    resp = client.get("/cases", headers=auth_header(token))
-    assert resp.status_code == 200
-    body = resp.json()
+    resp = opened(client, token)["cases"]
+    body = resp
     assert len(body) == 2
     names = {c["case_name"] for c in body}
     assert names == {"Case-S001", "Case-S002"}
@@ -39,26 +38,23 @@ def test_expert_list_cases(client: TestClient) -> None:
 
 def test_parent_list_cases(client: TestClient) -> None:
     token = login(client, "parent001")
-    resp = client.get("/cases", headers=auth_header(token))
-    assert resp.status_code == 200
-    assert len(resp.json()) == 1
-    assert resp.json()[0]["parent_name"]
+    resp = opened(client, token)["cases"]
+    assert len(resp) == 1
+    assert resp[0]["parent_name"]
 
 
 def test_expert_list_tasks_empty_then_with_data(client: TestClient) -> None:
     token = login(client, "expert001")
     case_id = _case_id(client, token)
 
-    empty = client.get(f"/cases/{case_id}/tasks", headers=auth_header(token))
-    assert empty.status_code == 200
-    assert empty.json() == []
+    empty = opened(client, token, case_id)["tasks"]
+    assert empty == []
 
     _create_task(client, token, case_id, "Expert 任務")
-    listed = client.get(f"/cases/{case_id}/tasks", headers=auth_header(token))
-    assert listed.status_code == 200
-    assert len(listed.json()) == 1
-    assert listed.json()[0]["title"] == "Expert 任務"
-    assert listed.json()[0]["assigned_by_role"] == "Expert"
+    listed = opened(client, token, case_id)["tasks"]
+    assert len(listed) == 1
+    assert listed[0]["title"] == "Expert 任務"
+    assert listed[0]["assigned_by_role"] == "Expert"
 
 
 def test_parent_list_tasks_after_expert_assign(client: TestClient) -> None:
@@ -67,9 +63,8 @@ def test_parent_list_tasks_after_expert_assign(client: TestClient) -> None:
     case_id = _case_id(client, expert)
     task_id = _create_task(client, expert, case_id, "給 Parent 看")
 
-    resp = client.get(f"/cases/{case_id}/tasks", headers=auth_header(parent))
-    assert resp.status_code == 200
-    assert resp.json()[0]["task_id"] == task_id
+    resp = opened(client, parent, case_id)["tasks"]
+    assert resp[0]["task_id"] == task_id
 
 
 # ---------- 增 (Create) ----------
@@ -158,8 +153,8 @@ def test_expert_update_task(client: TestClient) -> None:
     assert resp.json()["title"] == "新標題"
     assert resp.json()["content"] == "已更新"
 
-    listed = client.get(f"/cases/{case_id}/tasks", headers=auth_header(token))
-    assert listed.json()[0]["title"] == "新標題"
+    listed = opened(client, token, case_id)["tasks"]
+    assert listed[0]["title"] == "新標題"
 
 
 def test_parent_update_task(client: TestClient) -> None:
@@ -253,8 +248,8 @@ def test_expert_delete_task(client: TestClient) -> None:
     resp = client.delete(f"/tasks/{task_id}", headers=auth_header(token))
     assert resp.status_code == 204
 
-    listed = client.get(f"/cases/{case_id}/tasks", headers=auth_header(token))
-    assert listed.json() == []
+    listed = opened(client, token, case_id)["tasks"]
+    assert listed == []
 
 
 def test_parent_delete_task(client: TestClient) -> None:
@@ -265,8 +260,8 @@ def test_parent_delete_task(client: TestClient) -> None:
     resp = client.delete(f"/tasks/{task_id}", headers=auth_header(parent))
     assert resp.status_code == 204
 
-    listed = client.get(f"/cases/{case_id}/tasks", headers=auth_header(parent))
-    assert all(t["task_id"] != task_id for t in listed.json())
+    listed = opened(client, parent, case_id)["tasks"]
+    assert all(t["task_id"] != task_id for t in listed)
 
 
 def test_student_cannot_delete_task(client: TestClient) -> None:
@@ -295,9 +290,8 @@ def test_expert_can_clear_case_history(client: TestClient) -> None:
     resp = client.delete(f"/cases/{case_id}/tasks", headers=auth_header(expert))
     assert resp.status_code == 204, resp.text
 
-    listed = client.get(f"/cases/{case_id}/tasks", headers=auth_header(expert))
-    assert listed.status_code == 200
-    assert listed.json() == []
+    listed = opened(client, expert, case_id)["tasks"]
+    assert listed == []
 
 
 def test_parent_cannot_clear_case_history(client: TestClient) -> None:
@@ -309,8 +303,8 @@ def test_parent_cannot_clear_case_history(client: TestClient) -> None:
     resp = client.delete(f"/cases/{case_id}/tasks", headers=auth_header(parent))
     assert resp.status_code == 403
 
-    listed = client.get(f"/cases/{case_id}/tasks", headers=auth_header(parent))
-    assert len(listed.json()) >= 1
+    listed = opened(client, parent, case_id)["tasks"]
+    assert len(listed) >= 1
 
 
 def test_student_cannot_clear_case_history(client: TestClient) -> None:

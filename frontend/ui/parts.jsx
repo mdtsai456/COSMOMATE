@@ -3,6 +3,7 @@
 import { useState } from "preact/hooks";
 import { moodImage, moodLabel } from "../js/moods.js";
 import { levelImage } from "../js/progress.js";
+import { drafts } from "../js/store.js";
 
 const PATHS = {
   cases: "M4 5h7v6H4zM13 5h7v6h-7zM4 13h7v6H4zM13 13h7v6h-7z",
@@ -103,6 +104,20 @@ export function useRequest() {
     }
   };
   return { busy, error, run };
+}
+
+/**
+ * What is being written about something, and how to change it. It is there again after the form was
+ * closed. As long as it says what is `saved`, there is nothing to keep, and that shows as it comes in.
+ */
+export function useDraft(about, saved) {
+  const [, redraw] = useState(0);
+  const write = (value) => {
+    if (JSON.stringify(value) === JSON.stringify(saved)) drafts.delete(about);
+    else drafts.set(about, value);
+    redraw((n) => n + 1);
+  };
+  return [drafts.get(about) ?? saved, write];
 }
 
 export const ErrorText = ({ children }) => (

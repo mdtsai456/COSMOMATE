@@ -10,7 +10,7 @@ from app.login_limit import forget, may_try
 from app.routers import routes
 from app.schemas import LoginRequest, PasswordChangeRequest
 from app.users import change_user
-from app.web import HTTPError, Request, Response, to_json
+from app.web import HTTPError, Request, Response
 
 _USER = json_columns("u", "user_id", "username", "display_name", "role")
 # The hash of a random password that was thrown away. No password is known to match it.
@@ -59,11 +59,6 @@ async def change_password(request: Request) -> Response:
     change_user(conn, user["user_id"], password_hash=new_hash)
     conn.commit()
     return Response(status=204, headers=login_cookie(request, create_access_token(user["user_id"], new_hash)))
-
-
-@routes.add("GET", "/me")
-def me(request: Request) -> str:
-    return to_json(request.user)
 
 
 @routes.add("GET", "/users")

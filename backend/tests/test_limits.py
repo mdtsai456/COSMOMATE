@@ -14,8 +14,8 @@ TOO_LARGE = 2**63
 
 def test_ids_too_large_for_the_database_are_refused(client: TestClient) -> None:
     expert = auth_header(login(client, "expert001"))
-    assert client.get(f"/tasks/{TOO_LARGE}/comments", headers=expert).status_code == 422
-    assert client.get(f"/cases/{TOO_LARGE}/tasks", headers=expert).status_code == 422
+    assert client.post(f"/tasks/{TOO_LARGE}/comments/read", headers=expert).status_code == 422
+    assert client.delete(f"/cases/{TOO_LARGE}/tasks", headers=expert).status_code == 422
     new_case = {"student_id": TOO_LARGE, "parent_id": 1}
     assert client.post("/cases", headers=expert, json=new_case).status_code == 422
 

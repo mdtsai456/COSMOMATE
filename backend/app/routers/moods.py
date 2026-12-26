@@ -2,10 +2,9 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
-
 from app import taiwan
 from app.access import require_case, require_role
-from app.cases import mood_json, moods_json
+from app.cases import mood_json
 from app.routers import routes
 from app.schemas import MoodUpsertRequest
 from app.web import HTTPError, Request
@@ -22,12 +21,6 @@ def _parse_entry_date(value: str) -> date:
     if parsed < today - timedelta(days=366):
         raise HTTPError(400, "這一天太久以前，無法再記錄")
     return parsed
-
-
-@routes.add("GET", "/cases/{case_id}/moods")
-def list_moods(request: Request, case_id: int) -> str:
-    require_case(request.conn, case_id, request.user)
-    return moods_json(request.conn, case_id)
 
 
 @routes.add("PUT", "/cases/{case_id}/moods")
