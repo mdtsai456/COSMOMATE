@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 
 import pytest
 from httpx import Response
@@ -11,17 +11,14 @@ from app.tasks import expand_recurring_dates
 from tests.conftest import TestClient, auth_header, login, primary_case_id
 
 
-def test_expand_recurring_dates_spacing() -> None:
-    start = date(2026, 8, 18)
-    dates = expand_recurring_dates(start, times_per_week=3, weeks=2)
-    assert dates == [
-        start,
-        start + timedelta(days=2),
-        start + timedelta(days=4),
-        start + timedelta(days=7),
-        start + timedelta(days=9),
-        start + timedelta(days=11),
-    ]
+@pytest.mark.parametrize(
+    ("weekdays", "days"),
+    [([2, 4], [18, 20, 25, 27]), ([1], [24, 31]), ([1, 7], [23, 24, 30, 31])],
+)
+def test_a_plan_keeps_to_its_weekdays(weekdays: list[int], days: list[int]) -> None:
+    """2026-08-18 is a Tuesday."""
+    dates = expand_recurring_dates(date(2026, 8, 18), weekdays, weeks=2)
+    assert dates == [date(2026, 8, day) for day in days]
 
 
 def test_recurring_plan_creates_periodic_tasks(client: TestClient) -> None:
@@ -34,7 +31,7 @@ def test_recurring_plan_creates_periodic_tasks(client: TestClient) -> None:
             "tasks": [{"title": "專注訓練", "content": "練習", "deadline": "2026-08-18"}],
             "recurring": {
                 "daily_duration": "30分鐘",
-                "times_per_week": 3,
+                "weekdays": [6, 2, 4, 4],
                 "weeks": 2,
             },
         },
@@ -73,7 +70,7 @@ def _assign_recurring(client: TestClient, task: dict[str, str]) -> Response:
         headers=auth_header(expert),
         json={
             "tasks": [task],
-            "recurring": {"daily_duration": "30分鐘", "times_per_week": 1, "weeks": 2},
+            "recurring": {"daily_duration": "30分鐘", "weekdays": [2], "weeks": 2},
         },
     )
 
@@ -89,7 +86,7 @@ def test_a_plan_without_a_start_date_starts_on_the_day_it_is_in_taiwan(
             return datetime(2026, 8, 18, 23, 30, tzinfo=timezone.utc).astimezone(tz)
 
     monkeypatch.setattr("app.taiwan.datetime", LateEvening)
-    plan = RecurringPlanIn(daily_duration="30分鐘", times_per_week=1, weeks=2)
+    plan = RecurringPlanIn(daily_duration="30分鐘", weekdays=[3], weeks=2)
 
     def due(**task: str) -> list[str | None]:
         return [item.deadline for item in expand_recurring_task(TaskItemIn(title="a", **task), plan)]

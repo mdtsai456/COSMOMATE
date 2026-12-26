@@ -2,13 +2,13 @@ from __future__ import annotations
 
 import sqlite3
 
-
 from app.access import require_case, require_role
-from app.cases import case_json, cases_json, keep_done_count, moods_json, record_change
-from app.notifications import unread_count
+from app.cases import all_cases_json, cases_json, keep_done_count, moods_json
+from app.notifications import notifications_json
 from app.routers import routes
 from app.schemas import CaseCreateRequest
-from app.tasks import tasks_json
+from app.tasks import comments_json, tasks_json
+from app.users import users_json
 from app.web import HTTPError, Request, to_json
 
 
@@ -20,8 +20,11 @@ def list_cases(request: Request) -> str:
 
 @routes.add("GET", "/session")
 def open_session(request: Request) -> str:
-    """All the page needs to open, in one answer: `case` is shown if the user has it, or the newest."""
+    """All the page shows, in one answer. `case` is the one it is about if the user has it, or the
+    newest. The page asks again and again, and is told 304 for as long as nothing changed."""
     user, conn = request.user, request.conn
+    if user["role"] == "Admin":
+        return f'{{"user":{to_json(user)},"cases":{all_cases_json(conn)},"users":{users_json(conn)}}}'
     mine = [
         row["case_id"]
         for row in conn.execute(
@@ -35,13 +38,16 @@ def open_session(request: Request) -> str:
     ]
     asked = request.query().get("case", "")
     shown = next((case_id for case_id in mine if str(case_id) == asked), mine[0] if mine else None)
-    tasks = tasks_json(conn, user["user_id"], "ta.case_id", shown) if shown else "[]"
-    moods = moods_json(conn, shown) if shown else "[]"
-    return (
-        f'{{"user":{to_json(user)},"cases":{cases_json(conn, user["user_id"])},'
-        f'"unread_count":{unread_count(conn, user["user_id"])},"case_id":{to_json(shown)},'
-        f'"tasks":{tasks},"moods":{moods}}}'
-    )
+    parts = {
+        "user": to_json(user),
+        "cases": cases_json(conn, user["user_id"]),
+        "notifications": notifications_json(conn, user["user_id"]),
+        "case_id": to_json(shown),
+        "tasks": tasks_json(conn, user["user_id"], "ta.case_id", shown) if shown else "[]",
+        "comments": comments_json(conn, shown) if shown else "[]",
+        "moods": moods_json(conn, shown) if shown else "[]",
+    }
+    return f"{{{','.join(f'"{name}":{part}' for name, part in parts.items())}}}"
 
 
 def _require_active_user(
@@ -73,7 +79,7 @@ def create_case(request: Request) -> str:
     except sqlite3.IntegrityError as exc:
         raise HTTPError(409, "這位學生與家長已經有一個 Case") from exc
     conn.commit()
-    return case_json(conn, created.lastrowid)
+    return cases_json(conn, user["user_id"], created.lastrowid)[1:-1]
 
 
 @routes.add("GET", "/cases/{case_id}/tasks")
@@ -91,5 +97,4 @@ def clear_case_tasks(request: Request, case_id: int) -> None:
     keep_done_count(conn, "ta.case_id", case_id)
     # Tasks, their comments and their notifications go with the assignments.
     conn.execute("DELETE FROM task_assignments WHERE case_id = ?", (case_id,))
-    record_change(conn, case_id)
     conn.commit()

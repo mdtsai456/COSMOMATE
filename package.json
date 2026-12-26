@@ -5,9 +5,11 @@
   "scripts": {
     "build": "node tools/build.mjs",
     "dev": "node tools/dev.mjs",
-    "test": "node --test \"frontend-tests/*.test.mjs\""
+    "test": "node --test \"frontend-tests/*.test.mjs\" && playwright test"
   },
   "devDependencies": {
-    "esbuild": "^0.28.0"
+    "@playwright/test": "^1.66.1",
+    "esbuild": "^0.28.0",
+    "preact": "^11.3.0"
   }
 }

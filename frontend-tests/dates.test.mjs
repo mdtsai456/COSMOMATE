@@ -7,6 +7,7 @@ import {
   deadlineKey,
   dueLabel,
   formatTime,
+  planDays,
   shortDay,
   todayKey,
 } from "../frontend/js/dates.js";
@@ -59,4 +60,12 @@ test("it is the day and the hour it is in Taiwan, wherever the device is", () =>
   }
   if (TZ === undefined) delete process.env.TZ;
   else process.env.TZ = TZ;
+});
+
+test("a plan falls on its weekdays, from its first day on", () => {
+  // The 24th is a Thursday. Mondays and Thursdays of two weeks:
+  assert.deepEqual(planDays("2026-12-24", [1, 4], 2), [
+    "2026-12-24", "2026-12-28", "2026-12-31", "2027-01-04",
+  ]);
+  assert.deepEqual(planDays("2026-12-24", [], 2), []);
 });

@@ -3,13 +3,14 @@ from __future__ import annotations
 from asyncio import to_thread
 
 from app.access import require_role
-from app.auth import create_access_token, verify_password
+from app.auth import create_access_token, hash_new_password, login_cookie, verify_password
 from app.db import json_columns, json_list
 from app.fields import Invalid, one_of
 from app.login_limit import forget, may_try
 from app.routers import routes
-from app.schemas import LoginRequest
-from app.web import HTTPError, Request, to_json
+from app.schemas import LoginRequest, PasswordChangeRequest
+from app.users import change_user
+from app.web import HTTPError, Request, Response, to_json
 
 _USER = json_columns("u", "user_id", "username", "display_name", "role")
 # The hash of a random password that was thrown away. No password is known to match it.
@@ -17,13 +18,12 @@ NOBODYS_HASH = "$2b$12$86Ze645WBqgnPIVZxn4sk.aKp8eukXuRVkswds198mnVlDNB5QxGS"
 
 
 @routes.add("POST", "/auth/login", public=True)
-async def login(request: Request) -> str:
+async def login(request: Request) -> Response:
     body = request.read(LoginRequest)
     user = request.conn.execute(
-        "SELECT user_id, role, password_hash FROM users WHERE username = ? AND is_active = 1",
+        "SELECT user_id, password_hash FROM users WHERE username = ? AND is_active = 1",
         (body.username,),
     ).fetchone()
-    # After the query, which is made again if the database is locked: that is still one try.
     if not may_try(body.username):
         raise HTTPError(429, "嘗試次數太多，請幾分鐘後再試")
     known_hash = user["password_hash"] if user else None
@@ -33,14 +33,32 @@ async def login(request: Request) -> str:
     if not matches or not known_hash:
         raise HTTPError(401, "帳號或密碼不正確")
     forget(body.username)
-    return to_json(
-        {
-            "access_token": create_access_token(user["user_id"], known_hash),
-            "token_type": "bearer",
-            "user_id": user["user_id"],
-            "role": user["role"],
-        }
-    )
+    token = create_access_token(user["user_id"], known_hash)
+    return Response(status=204, headers=login_cookie(request, token))
+
+
+@routes.add("POST", "/auth/logout", public=True)
+def logout(request: Request) -> Response:
+    return Response(status=204, headers=login_cookie(request, ""))
+
+
+@routes.add("POST", "/me/password")
+async def change_password(request: Request) -> Response:
+    """Ends every login of the user but this one, which goes on with a new cookie."""
+    user, conn = request.user, request.conn
+    body = request.read(PasswordChangeRequest)
+    if not may_try(user["username"]):
+        raise HTTPError(429, "嘗試次數太多，請幾分鐘後再試")
+    known_hash = conn.execute(
+        "SELECT password_hash FROM users WHERE user_id = ?", (user["user_id"],)
+    ).fetchone()["password_hash"]
+    if not await to_thread(verify_password, body.current, known_hash):
+        raise HTTPError(403, "目前的密碼不正確")
+    forget(user["username"])
+    new_hash = await to_thread(hash_new_password, body.new)
+    change_user(conn, user["user_id"], password_hash=new_hash)
+    conn.commit()
+    return Response(status=204, headers=login_cookie(request, create_access_token(user["user_id"], new_hash)))
 
 
 @routes.add("GET", "/me")

@@ -2,13 +2,7 @@
 
 from __future__ import annotations
 
-import sys
-
-# Railway's proxy speaks TLS, and the backup is another process. Left out, asyncio does without it,
-# and OpenSSL's part of it is never loaded.
-sys.modules["ssl"] = None  # type: ignore[assignment]
-
-import asyncio  # noqa: E402
+import asyncio
 import gc
 import logging
 import os

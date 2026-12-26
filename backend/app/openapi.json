@@ -11,7 +11,8 @@
      "auth"
     ],
     "summary": "Login",
-    "operationId": "login_auth_login_post",
+    "description": "Keeps the login in the HttpOnly cookie `session`, for 30 days.",
+    "operationId": "login",
     "requestBody": {
      "content": {
       "application/json": {
@@ -23,15 +24,8 @@
      "required": true
     },
     "responses": {
-     "200": {
-      "description": "Successful Response",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/LoginResponse"
-        }
-       }
-      }
+     "204": {
+      "description": "Successful Response"
      },
      "422": {
       "description": "Validation Error",
@@ -67,7 +61,7 @@
     },
     "security": [
      {
-      "HTTPBearer": []
+      "SessionCookie": []
      }
     ]
    }
@@ -81,7 +75,7 @@
     "operationId": "list_users_by_role_users_get",
     "security": [
      {
-      "HTTPBearer": []
+      "SessionCookie": []
      }
     ],
     "parameters": [
@@ -136,7 +130,7 @@
     "operationId": "list_all_users_admin_users_get",
     "security": [
      {
-      "HTTPBearer": []
+      "SessionCookie": []
      }
     ],
     "parameters": [
@@ -189,6 +183,50 @@
       }
      }
     }
+   },
+   "post": {
+    "tags": [
+     "admin"
+    ],
+    "summary": "Create User",
+    "operationId": "create_user",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/UserCreateRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AdminUserOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "SessionCookie": []
+     }
+    ]
    }
   },
   "/admin/cases": {
@@ -216,7 +254,7 @@
     },
     "security": [
      {
-      "HTTPBearer": []
+      "SessionCookie": []
      }
     ]
    }
@@ -236,7 +274,7 @@
        "application/json": {
         "schema": {
          "items": {
-          "$ref": "#/components/schemas/CaseOut"
+          "$ref": "#/components/schemas/CaseMemberOut"
          },
          "type": "array",
          "title": "Response List Cases Cases Get"
@@ -247,7 +285,7 @@
     },
     "security": [
      {
-      "HTTPBearer": []
+      "SessionCookie": []
      }
     ]
    },
@@ -273,7 +311,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/CaseOut"
+         "$ref": "#/components/schemas/CaseMemberOut"
         }
        }
       }
@@ -291,7 +329,7 @@
     },
     "security": [
      {
-      "HTTPBearer": []
+      "SessionCookie": []
      }
     ]
    }
@@ -302,7 +340,7 @@
      "cases"
     ],
     "summary": "Open Session",
-    "description": "All the page needs to open, in one answer: `case` is shown if the user has it, or the newest.",
+    "description": "All the page shows, in one answer: `case` is the one it is about if the user has it, or the newest. With `If-None-Match`, 304 for as long as nothing changed. An Admin gets every account and case instead.",
     "operationId": "open_session_session_get",
     "parameters": [
      {
@@ -321,15 +359,25 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/SessionOut"
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/SessionOut"
+          },
+          {
+           "$ref": "#/components/schemas/AdminSessionOut"
+          }
+         ]
         }
        }
       }
+     },
+     "304": {
+      "description": "Nothing changed since the answer with that ETag."
      }
     },
     "security": [
      {
-      "HTTPBearer": []
+      "SessionCookie": []
      }
     ]
    }
@@ -343,7 +391,7 @@
     "operationId": "list_case_tasks_cases__case_id__tasks_get",
     "security": [
      {
-      "HTTPBearer": []
+      "SessionCookie": []
      }
     ],
     "parameters": [
@@ -394,7 +442,7 @@
     "operationId": "clear_case_tasks_cases__case_id__tasks_delete",
     "security": [
      {
-      "HTTPBearer": []
+      "SessionCookie": []
      }
     ],
     "parameters": [
@@ -436,7 +484,7 @@
     "operationId": "list_moods_cases__case_id__moods_get",
     "security": [
      {
-      "HTTPBearer": []
+      "SessionCookie": []
      }
     ],
     "parameters": [
@@ -487,7 +535,7 @@
     "operationId": "upsert_mood_cases__case_id__moods_put",
     "security": [
      {
-      "HTTPBearer": []
+      "SessionCookie": []
      }
     ],
     "parameters": [
@@ -546,7 +594,7 @@
     "operationId": "create_assignment_cases__case_id__assignments_post",
     "security": [
      {
-      "HTTPBearer": []
+      "SessionCookie": []
      }
     ],
     "parameters": [
@@ -606,7 +654,7 @@
     "operationId": "delete_open_tasks_cases__case_id__assignments__assignment_id__delete",
     "security": [
      {
-      "HTTPBearer": []
+      "SessionCookie": []
      }
     ],
     "parameters": [
@@ -659,7 +707,7 @@
     "operationId": "update_task_tasks__task_id__patch",
     "security": [
      {
-      "HTTPBearer": []
+      "SessionCookie": []
      }
     ],
     "parameters": [
@@ -716,7 +764,7 @@
     "operationId": "delete_task_tasks__task_id__delete",
     "security": [
      {
-      "HTTPBearer": []
+      "SessionCookie": []
      }
     ],
     "parameters": [
@@ -758,7 +806,7 @@
     "operationId": "complete_task_tasks__task_id__complete_post",
     "security": [
      {
-      "HTTPBearer": []
+      "SessionCookie": []
      }
     ],
     "parameters": [
@@ -806,7 +854,7 @@
     "operationId": "undo_complete_task_tasks__task_id__complete_delete",
     "security": [
      {
-      "HTTPBearer": []
+      "SessionCookie": []
      }
     ],
     "parameters": [
@@ -855,7 +903,7 @@
     "operationId": "list_comments_tasks__task_id__comments_get",
     "security": [
      {
-      "HTTPBearer": []
+      "SessionCookie": []
      }
     ],
     "parameters": [
@@ -906,7 +954,7 @@
     "operationId": "create_comment_tasks__task_id__comments_post",
     "security": [
      {
-      "HTTPBearer": []
+      "SessionCookie": []
      }
     ],
     "parameters": [
@@ -965,7 +1013,7 @@
     "operationId": "list_notifications_notifications_get",
     "security": [
      {
-      "HTTPBearer": []
+      "SessionCookie": []
      }
     ],
     "parameters": [
@@ -1006,32 +1054,6 @@
       }
      }
     }
-   }
-  },
-  "/notifications/unread-count": {
-   "get": {
-    "tags": [
-     "notifications"
-    ],
-    "summary": "Unread Count",
-    "operationId": "unread_count_notifications_unread_count_get",
-    "responses": {
-     "200": {
-      "description": "Successful Response",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/UnreadCountOut"
-        }
-       }
-      }
-     }
-    },
-    "security": [
-     {
-      "HTTPBearer": []
-     }
-    ]
    }
   },
   "/notifications/read": {
@@ -1080,7 +1102,7 @@
     },
     "security": [
      {
-      "HTTPBearer": []
+      "SessionCookie": []
      }
     ]
    }
@@ -1184,6 +1206,229 @@
      }
     }
    }
+  },
+  "/auth/logout": {
+   "post": {
+    "tags": [
+     "auth"
+    ],
+    "summary": "Logout",
+    "operationId": "logout",
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     }
+    }
+   }
+  },
+  "/me/password": {
+   "post": {
+    "tags": [
+     "auth"
+    ],
+    "summary": "Change Password",
+    "description": "Ends every other login of the user.",
+    "operationId": "change_password",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PasswordChangeRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "SessionCookie": []
+     }
+    ]
+   }
+  },
+  "/admin/users/{user_id}": {
+   "patch": {
+    "tags": [
+     "admin"
+    ],
+    "summary": "Update User",
+    "description": "Only the fields given change. An Admin's account cannot be changed here.",
+    "operationId": "update_user",
+    "parameters": [
+     {
+      "name": "user_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer",
+       "minimum": 1,
+       "title": "User Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/UserUpdateRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AdminUserOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "SessionCookie": []
+     }
+    ]
+   }
+  },
+  "/push/key": {
+   "get": {
+    "tags": [
+     "push"
+    ],
+    "summary": "Push Key",
+    "operationId": "push_key",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "key"
+         ],
+         "properties": {
+          "key": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "SessionCookie": []
+     }
+    ]
+   }
+  },
+  "/push/subscription": {
+   "put": {
+    "tags": [
+     "push"
+    ],
+    "summary": "Subscribe",
+    "operationId": "subscribe",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PushRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "SessionCookie": []
+     }
+    ]
+   },
+   "delete": {
+    "tags": [
+     "push"
+    ],
+    "summary": "Unsubscribe",
+    "operationId": "unsubscribe",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PushRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "SessionCookie": []
+     }
+    ]
+   }
   }
  },
  "components": {
@@ -1212,17 +1457,6 @@
       ],
       "title": "Role"
      },
-     "email": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Email"
-     },
      "is_active": {
       "type": "integer",
       "title": "Is Active"
@@ -1238,7 +1472,6 @@
      "username",
      "display_name",
      "role",
-     "email",
      "is_active",
      "created_at"
     ],
@@ -1373,14 +1606,6 @@
       "type": "string",
       "title": "Expert Name"
      },
-     "revision": {
-      "type": "integer",
-      "title": "Revision"
-     },
-     "removed_done_count": {
-      "type": "integer",
-      "title": "Removed Done Count"
-     },
      "created_at": {
       "type": "string",
       "title": "Created At"
@@ -1396,8 +1621,6 @@
      "parent_name",
      "expert_id",
      "expert_name",
-     "revision",
-     "removed_done_count",
      "created_at"
     ],
     "title": "CaseOut"
@@ -1531,40 +1754,6 @@
     ],
     "title": "LoginRequest"
    },
-   "LoginResponse": {
-    "properties": {
-     "access_token": {
-      "type": "string",
-      "title": "Access Token"
-     },
-     "token_type": {
-      "type": "string",
-      "title": "Token Type",
-      "default": "bearer"
-     },
-     "user_id": {
-      "type": "integer",
-      "title": "User Id"
-     },
-     "role": {
-      "type": "string",
-      "enum": [
-       "Student",
-       "Parent",
-       "Expert",
-       "Admin"
-      ],
-      "title": "Role"
-     }
-    },
-    "type": "object",
-    "required": [
-     "access_token",
-     "user_id",
-     "role"
-    ],
-    "title": "LoginResponse"
-   },
    "MoodJournalOut": {
     "properties": {
      "journal_id": {
@@ -1574,10 +1763,6 @@
      "case_id": {
       "type": "integer",
       "title": "Case Id"
-     },
-     "student_id": {
-      "type": "integer",
-      "title": "Student Id"
      },
      "entry_date": {
       "type": "string",
@@ -1604,26 +1789,15 @@
        }
       ],
       "title": "Note"
-     },
-     "created_at": {
-      "type": "string",
-      "title": "Created At"
-     },
-     "updated_at": {
-      "type": "string",
-      "title": "Updated At"
      }
     },
     "type": "object",
     "required": [
      "journal_id",
      "case_id",
-     "student_id",
      "entry_date",
      "mood",
-     "note",
-     "created_at",
-     "updated_at"
+     "note"
     ],
     "title": "MoodJournalOut"
    },
@@ -1676,7 +1850,8 @@
       "enum": [
        "task_assigned",
        "task_completed",
-       "task_commented"
+       "task_commented",
+       "task_due"
       ],
       "title": "Type"
      },
@@ -1687,10 +1862,6 @@
      "case_id": {
       "type": "integer",
       "title": "Case Id"
-     },
-     "actor_id": {
-      "type": "integer",
-      "title": "Actor Id"
      },
      "actor_name": {
       "type": "string",
@@ -1721,6 +1892,17 @@
      "created_at": {
       "type": "string",
       "title": "Created At"
+     },
+     "deadline": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Deadline"
      }
     },
     "type": "object",
@@ -1729,13 +1911,13 @@
      "type",
      "task_id",
      "case_id",
-     "actor_id",
      "actor_name",
      "actor_role",
      "task_title",
      "task_count",
      "is_read",
-     "created_at"
+     "created_at",
+     "deadline"
     ],
     "title": "NotificationOut"
    },
@@ -1767,24 +1949,30 @@
       "minLength": 1,
       "title": "Daily Duration"
      },
-     "times_per_week": {
-      "type": "integer",
-      "maximum": 7.0,
-      "minimum": 1.0,
-      "title": "Times Per Week"
-     },
      "weeks": {
       "type": "integer",
       "maximum": 12.0,
       "minimum": 1.0,
       "title": "Weeks"
+     },
+     "weekdays": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 7,
+      "items": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 7
+      },
+      "description": "1 is Monday, and 7 Sunday.",
+      "title": "Weekdays"
      }
     },
     "type": "object",
     "required": [
      "daily_duration",
-     "times_per_week",
-     "weeks"
+     "weeks",
+     "weekdays"
     ],
     "title": "RecurringPlanIn"
    },
@@ -1896,17 +2084,9 @@
       ],
       "title": "Assigned By Role"
      },
-     "assigned_at": {
-      "type": "string",
-      "title": "Assigned At"
-     },
      "created_at": {
       "type": "string",
       "title": "Created At"
-     },
-     "updated_at": {
-      "type": "string",
-      "title": "Updated At"
      },
      "comment_count": {
       "type": "integer",
@@ -1936,9 +2116,7 @@
      "assigned_by",
      "assigned_by_name",
      "assigned_by_role",
-     "assigned_at",
-     "created_at",
-     "updated_at"
+     "created_at"
     ],
     "title": "TaskOut"
    },
@@ -1978,19 +2156,6 @@
     },
     "type": "object",
     "title": "TaskUpdateRequest"
-   },
-   "UnreadCountOut": {
-    "properties": {
-     "count": {
-      "type": "integer",
-      "title": "Count"
-     }
-    },
-    "type": "object",
-    "required": [
-     "count"
-    ],
-    "title": "UnreadCountOut"
    },
    "UserOut": {
     "properties": {
@@ -2101,14 +2266,10 @@
      },
      "cases": {
       "items": {
-       "$ref": "#/components/schemas/CaseOut"
+       "$ref": "#/components/schemas/CaseMemberOut"
       },
       "type": "array",
       "title": "Cases"
-     },
-     "unread_count": {
-      "type": "integer",
-      "title": "Unread Count"
      },
      "case_id": {
       "anyOf": [
@@ -2134,24 +2295,296 @@
       },
       "type": "array",
       "title": "Moods"
+     },
+     "notifications": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/NotificationOut"
+      }
+     },
+     "comments": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/CommentLineOut"
+      }
      }
     },
     "type": "object",
     "required": [
      "user",
      "cases",
-     "unread_count",
      "case_id",
      "tasks",
-     "moods"
+     "moods",
+     "notifications",
+     "comments"
     ],
     "title": "SessionOut"
+   },
+   "PasswordChangeRequest": {
+    "type": "object",
+    "required": [
+     "current",
+     "new"
+    ],
+    "properties": {
+     "current": {
+      "type": "string"
+     },
+     "new": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 72
+     }
+    }
+   },
+   "UserCreateRequest": {
+    "type": "object",
+    "required": [
+     "username",
+     "display_name",
+     "role",
+     "password"
+    ],
+    "properties": {
+     "username": {
+      "type": "string",
+      "maxLength": 40,
+      "pattern": "^[A-Za-z0-9._-]+$"
+     },
+     "display_name": {
+      "type": "string",
+      "maxLength": 60
+     },
+     "role": {
+      "type": "string",
+      "enum": [
+       "Student",
+       "Parent",
+       "Expert"
+      ]
+     },
+     "password": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 72
+     }
+    }
+   },
+   "UserUpdateRequest": {
+    "type": "object",
+    "required": [],
+    "properties": {
+     "display_name": {
+      "type": "string",
+      "maxLength": 60
+     },
+     "password": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 72
+     },
+     "is_active": {
+      "type": "boolean"
+     }
+    }
+   },
+   "PushRequest": {
+    "type": "object",
+    "required": [
+     "endpoint"
+    ],
+    "properties": {
+     "endpoint": {
+      "type": "string",
+      "maxLength": 2000,
+      "description": "The address the browser gave the page."
+     }
+    }
+   },
+   "CaseMemberOut": {
+    "properties": {
+     "case_id": {
+      "type": "integer",
+      "title": "Case Id"
+     },
+     "case_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Case Name"
+     },
+     "student_id": {
+      "type": "integer",
+      "title": "Student Id"
+     },
+     "student_name": {
+      "type": "string",
+      "title": "Student Name"
+     },
+     "parent_id": {
+      "type": "integer",
+      "title": "Parent Id"
+     },
+     "parent_name": {
+      "type": "string",
+      "title": "Parent Name"
+     },
+     "expert_id": {
+      "type": "integer",
+      "title": "Expert Id"
+     },
+     "expert_name": {
+      "type": "string",
+      "title": "Expert Name"
+     },
+     "created_at": {
+      "type": "string",
+      "title": "Created At"
+     },
+     "overdue_count": {
+      "type": "integer",
+      "title": "Overdue Count"
+     },
+     "today_count": {
+      "type": "integer",
+      "title": "Today Count"
+     },
+     "today_done_count": {
+      "type": "integer",
+      "title": "Today Done Count"
+     },
+     "unread_comment_count": {
+      "type": "integer",
+      "title": "Unread Comment Count"
+     },
+     "recent_moods": {
+      "type": "array",
+      "description": "Those of the last 14 days.",
+      "items": {
+       "type": "object",
+       "required": [
+        "entry_date",
+        "mood"
+       ],
+       "properties": {
+        "entry_date": {
+         "type": "string"
+        },
+        "mood": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "student_done_count": {
+      "type": "integer",
+      "title": "Student Done Count",
+      "description": "Over all of the student's cases, those of deleted tasks among them."
+     }
+    },
+    "type": "object",
+    "required": [
+     "case_id",
+     "case_name",
+     "student_id",
+     "student_name",
+     "parent_id",
+     "parent_name",
+     "expert_id",
+     "expert_name",
+     "created_at",
+     "overdue_count",
+     "today_count",
+     "today_done_count",
+     "unread_comment_count",
+     "recent_moods",
+     "student_done_count"
+    ],
+    "title": "CaseMemberOut"
+   },
+   "CommentLineOut": {
+    "type": "object",
+    "title": "CommentLineOut",
+    "properties": {
+     "comment_id": {
+      "type": "integer",
+      "title": "Comment Id"
+     },
+     "task_id": {
+      "type": "integer",
+      "title": "Task Id"
+     },
+     "parent_comment_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "content": {
+      "type": "string"
+     },
+     "created_at": {
+      "type": "string"
+     },
+     "author_name": {
+      "type": "string"
+     },
+     "author_role": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "comment_id",
+     "task_id",
+     "parent_comment_id",
+     "content",
+     "created_at",
+     "author_name",
+     "author_role"
+    ]
+   },
+   "AdminSessionOut": {
+    "type": "object",
+    "title": "AdminSessionOut",
+    "properties": {
+     "user": {
+      "$ref": "#/components/schemas/UserOut"
+     },
+     "cases": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/CaseOut"
+      }
+     },
+     "users": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/AdminUserOut"
+      }
+     }
+    },
+    "required": [
+     "user",
+     "cases",
+     "users"
+    ]
    }
   },
   "securitySchemes": {
-   "HTTPBearer": {
-    "type": "http",
-    "scheme": "bearer"
+   "SessionCookie": {
+    "type": "apiKey",
+    "in": "cookie",
+    "name": "session"
    }
   }
  }

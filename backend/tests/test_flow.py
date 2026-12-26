@@ -11,11 +11,8 @@ def test_login_success(client: TestClient) -> None:
         "/auth/login",
         json={"username": "expert001", "password": "password123"},
     )
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["role"] == "Expert"
-    assert body["token_type"] == "bearer"
-    assert body["access_token"]
+    assert resp.status_code == 204
+    assert resp.cookies["session"]
 
 
 def test_login_bad_password(client: TestClient) -> None:

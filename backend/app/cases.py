@@ -3,43 +3,108 @@
 from __future__ import annotations
 
 import sqlite3
-from typing import Literal
+from datetime import timedelta
+from typing import Any, Literal
 
-from app.db import json_columns, json_list
+from app import taiwan
+from app.db import json_columns, json_list, json_object
 
-_CASE = json_columns(
-    "v", "case_id", "case_name", "student_id", "student_name", "parent_id", "parent_name",
-    "expert_id", "expert_name", "revision", "removed_done_count", "created_at",
+_PEOPLE = {
+    name: f"v.{name}"
+    for name in (
+        "case_id", "case_name", "student_id", "student_name", "parent_id", "parent_name",
+        "expert_id", "expert_name", "created_at",
+    )
+}
+_CASE = json_object(**_PEOPLE)
+# How far back a case tells of its moods beside the others: two weeks, to compare one with the other.
+GLANCE_DAYS = 14
+_AT_A_GLANCE = json_object(
+    **_PEOPLE,
+    overdue_count="COALESCE(g.overdue, 0)",
+    today_count="COALESCE(g.today, 0)",
+    today_done_count="COALESCE(g.today_done, 0)",
+    unread_comment_count="COALESCE(u.unread, 0)",
+    recent_moods="""json((
+        SELECT json_group_array(json_object('entry_date', m.entry_date, 'mood', m.mood))
+        FROM mood_journals m WHERE m.case_id = v.case_id AND m.entry_date > :moods_after
+    ))""",
+    # Over all of the student's cases, those of deleted tasks among them: their level is one.
+    student_done_count="""(
+        SELECT SUM(c.removed_done_count) FROM cases c WHERE c.student_id = v.student_id
+    ) + (
+        SELECT COUNT(*) FROM cases c
+        JOIN task_assignments ta ON ta.case_id = c.case_id
+        JOIN tasks t ON t.assignment_id = ta.assignment_id
+        WHERE c.student_id = v.student_id AND t.completed_at IS NOT NULL
+    )""",
 )
-_MOOD = json_columns(
-    "m", "journal_id", "case_id", "student_id", "entry_date", "mood", "note", "created_at",
-    "updated_at",
-)
+_MOOD = json_columns("m", "journal_id", "case_id", "entry_date", "mood", "note")
+_THEIRS = "(student_id = :id OR parent_id = :id OR expert_id = :id)"
 
 
-def cases_json(conn: sqlite3.Connection, member_id: int | None = None) -> str:
-    """The cases someone belongs to, or every case, newest first."""
-    theirs = "student_id = :id OR parent_id = :id OR expert_id = :id"
-    listed = "TRUE" if member_id is None else theirs
+def all_cases_json(conn: sqlite3.Connection) -> str:
+    """Every case, newest first: who is in it, and nothing of what they do there."""
+    return json_list(conn.execute(f"SELECT {_CASE} FROM v_case_details v ORDER BY case_id DESC"))
+
+
+def cases_json(conn: sqlite3.Connection, member_id: int, case_id: int | None = None) -> str:
+    """The cases someone belongs to, or that one of them, newest first, each with how it is going."""
+    now = taiwan.now()
+    values: dict[str, Any] = {
+        "id": member_id,
+        "case_id": case_id,
+        "now": taiwan.as_deadline(now),
+        "today": now.date().isoformat(),
+        "moods_after": (now.date() - timedelta(days=GLANCE_DAYS)).isoformat(),
+    }
+    # A day's tasks are those due on it, and those of any other day that were finished on it.
+    finished_today = "date(t.completed_at, '+8 hours') = :today"
+    of_today = f"(date(t.deadline) IS :today OR {finished_today})"
     return json_list(
         conn.execute(
-            f"SELECT {_CASE} FROM v_case_details v WHERE {listed} ORDER BY case_id DESC",
-            {"id": member_id},
+            f"""
+            WITH mine AS (
+                SELECT case_id FROM cases
+                WHERE {_THEIRS} AND (:case_id IS NULL OR case_id = :case_id)
+            ), g AS (
+                SELECT ta.case_id,
+                       SUM(t.completed_at IS NULL AND t.deadline < :now) AS overdue,
+                       SUM({of_today}) AS today,
+                       SUM({of_today} AND t.completed_at IS NOT NULL) AS today_done
+                FROM mine
+                JOIN task_assignments ta USING (case_id)
+                JOIN tasks t USING (assignment_id)
+                GROUP BY ta.case_id
+            ), u AS (
+                SELECT ta.case_id, COUNT(*) AS unread
+                FROM mine
+                JOIN task_assignments ta USING (case_id)
+                JOIN tasks t USING (assignment_id)
+                JOIN task_comments tc USING (task_id)
+                LEFT JOIN task_comment_reads r ON r.task_id = t.task_id AND r.user_id = :id
+                WHERE tc.author_id != :id AND tc.comment_id > COALESCE(r.last_read_comment_id, 0)
+                GROUP BY ta.case_id
+            )
+            SELECT {_AT_A_GLANCE}
+            FROM mine
+            JOIN v_case_details v USING (case_id)
+            LEFT JOIN g USING (case_id)
+            LEFT JOIN u USING (case_id)
+            ORDER BY case_id DESC
+            """,
+            values,
         )
     )
 
 
-def case_json(conn: sqlite3.Connection, case_id: int) -> str:
-    found = conn.execute(f"SELECT {_CASE} FROM v_case_details v WHERE case_id = ?", (case_id,))
-    return found.fetchone()[0]
-
-
 def moods_json(conn: sqlite3.Connection, case_id: int) -> str:
+    """The moods of a bit more than a year, which is as far back as one can be written."""
     return json_list(
         conn.execute(
             f"""
             SELECT {_MOOD} FROM mood_journals m
-            WHERE case_id = ? ORDER BY entry_date DESC LIMIT 60
+            WHERE case_id = ? ORDER BY entry_date DESC LIMIT 400
             """,
             (case_id,),
         )
@@ -51,11 +116,6 @@ def mood_json(conn: sqlite3.Connection, case_id: int, day: str) -> str:
         f"SELECT {_MOOD} FROM mood_journals m WHERE case_id = ? AND entry_date = ?", (case_id, day)
     )
     return found.fetchone()[0]
-
-
-def record_change(conn: sqlite3.Connection, case_id: int) -> None:
-    """Called with every change others in the case should see: their pages watch this number."""
-    conn.execute("UPDATE cases SET revision = revision + 1 WHERE case_id = ?", (case_id,))
 
 
 def keep_done_count(

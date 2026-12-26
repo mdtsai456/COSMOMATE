@@ -88,18 +88,14 @@ def _drop_what_nothing_reads(conn: sqlite3.Connection) -> None:
         conn.execute(f"DROP INDEX IF EXISTS idx_{index}")
 
 
-def _tell_of_comments(conn: sqlite3.Connection) -> None:
+def _allow_notifications(conn: sqlite3.Connection, *kinds: str) -> None:
     """Which kinds of notification there are is a CHECK, which only a new table can change."""
-    for view in ("v_case_details", "v_task_details"):
-        conn.execute(f"DROP VIEW IF EXISTS {view}")
-    conn.execute("ALTER TABLE cases DROP COLUMN updated_at")
     conn.execute(
-        """
+        f"""
         CREATE TABLE notifications_next (
             notification_id INTEGER PRIMARY KEY AUTOINCREMENT,
             user_id         INTEGER NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
-            type            TEXT NOT NULL
-                            CHECK (type IN ('task_assigned', 'task_completed', 'task_commented')),
+            type            TEXT NOT NULL CHECK (type IN ({", ".join(f"'{kind}'" for kind in kinds)})),
             task_id         INTEGER NOT NULL REFERENCES tasks(task_id) ON DELETE CASCADE,
             case_id         INTEGER NOT NULL REFERENCES cases(case_id) ON DELETE CASCADE,
             actor_id        INTEGER NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
@@ -124,11 +120,26 @@ def _tell_of_comments(conn: sqlite3.Connection) -> None:
     conn.execute("ALTER TABLE notifications_next RENAME TO notifications")
 
 
+def _tell_of_comments(conn: sqlite3.Connection) -> None:
+    for view in ("v_case_details", "v_task_details"):
+        conn.execute(f"DROP VIEW IF EXISTS {view}")
+    conn.execute("ALTER TABLE cases DROP COLUMN updated_at")
+    _allow_notifications(conn, "task_assigned", "task_completed", "task_commented")
+
+
+def _remind_of_due_tasks(conn: sqlite3.Connection) -> None:
+    """The page compares what it is told with what it has, so nothing counts changes any more."""
+    conn.execute("DROP VIEW IF EXISTS v_case_details")
+    conn.execute("ALTER TABLE cases DROP COLUMN revision")
+    _allow_notifications(conn, "task_assigned", "task_completed", "task_commented", "task_due")
+
+
 STEPS = [
     _count_changes_and_finished_tasks,
     _keep_deadlines_in_one_format,
     _drop_what_nothing_reads,
     _tell_of_comments,
+    _remind_of_due_tasks,
 ]
 
 
@@ -137,7 +148,7 @@ def _steps_taken(conn: sqlite3.Connection) -> int:
 
 
 def _keep_copy(conn: sqlite3.Connection) -> None:
-    """Copies "app.db" to "app.before-4.db", after the number of steps it is about to have."""
+    """Copies "app.db" to "app.before-5.db", after the number of steps it is about to have."""
     path = Path(conn.execute("PRAGMA database_list").fetchone()["file"])
     copy = path.with_suffix(f".before-{len(STEPS)}{path.suffix}")
     if copy.exists():

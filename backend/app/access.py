@@ -29,7 +29,7 @@ def require_task(conn: sqlite3.Connection, task_id: int, user: dict[str, Any]) -
     """The task and who is in its case, or 404 for anyone outside that case."""
     task = conn.execute(
         """
-        SELECT t.task_id, t.assignment_id, t.completed_at, ta.assigned_by,
+        SELECT t.task_id, t.assignment_id, t.deadline, t.completed_at, ta.assigned_by,
                c.case_id, c.student_id, c.parent_id, c.expert_id
         FROM tasks t
         JOIN task_assignments ta ON ta.assignment_id = t.assignment_id

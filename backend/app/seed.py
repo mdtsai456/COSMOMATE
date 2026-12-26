@@ -175,7 +175,9 @@ def _seed_timeline(
                 )
             )
 
-    breath_dates = expand_recurring_dates(today - timedelta(days=27), 3, 4)
+    plan_start = today - timedelta(days=27)
+    every_other_day = [(plan_start + timedelta(days=n)).isoweekday() for n in (0, 2, 4)]
+    breath_dates = expand_recurring_dates(plan_start, every_other_day, 4)
     total_breath = len(breath_dates)
     for index, day in enumerate(breath_dates, start=1):
         days_ago = (today - day).days

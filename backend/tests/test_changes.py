@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 from contextlib import closing
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -13,7 +14,7 @@ from app.db import get_connection, init_db
 from app.migrations import STEPS
 from tests.conftest import TestClient, auth_header, login
 
-PLAN = {"daily_duration": "10 分鐘", "times_per_week": 7, "weeks": 12}
+PLAN = {"daily_duration": "10 分鐘", "weekdays": [1, 2, 3, 4, 5, 6, 7], "weeks": 12}
 
 
 @pytest.fixture()
@@ -35,7 +36,7 @@ def _assign(client: TestClient, headers: dict[str, str], count: int = 1, **more)
     return resp.json()["tasks"]
 
 
-def test_every_change_to_a_case_shows_in_its_revision(client: TestClient, people) -> None:
+def test_what_did_not_change_is_not_sent_again(client: TestClient, people) -> None:
     expert, student = people["expert"], people["student"]
     case_id = _case(client, expert)["case_id"]
     task = f"/tasks/{_assign(client, expert)[0]['task_id']}"
@@ -47,16 +48,18 @@ def test_every_change_to_a_case_shows_in_its_revision(client: TestClient, people
         ("POST", f"{task}/complete", student, None),
         ("DELETE", f"{task}/complete", student, None),
         ("DELETE", task, expert, None),
-        ("DELETE", f"/cases/{case_id}/tasks", expert, None),
     ]
-    seen = [_case(client, expert)["revision"]]
+    ask = lambda etag: client.get(  # noqa: E731
+        f"/session?case={case_id}", headers={**expert, "If-None-Match": etag}
+    )
+    etag = ask("").headers["etag"]
     for method, path, who, body in changes:
+        unchanged = ask(etag)
+        assert (unchanged.status_code, unchanged.content) == (304, b"")
         assert client.request(method, path, headers=who, json=body).status_code < 300, path
-        seen.append(_case(client, expert)["revision"])
-    assert seen == list(range(seen[0], seen[0] + len(changes) + 1))
-
-    client.get(f"/cases/{case_id}/tasks", headers=expert)
-    assert _case(client, expert)["revision"] == seen[-1], "reading changes nothing"
+        changed = ask(etag)
+        assert changed.status_code == 200, path
+        etag = changed.headers["etag"]
 
 
 def test_a_plan_is_told_once_with_how_many_tasks_it_has(client: TestClient, people) -> None:
@@ -83,9 +86,42 @@ def test_finished_tasks_still_count_after_they_are_deleted(client: TestClient, p
     for task in tasks[:2]:
         client.post(f"/tasks/{task['task_id']}/complete", headers=student)
     client.delete(f"/tasks/{tasks[0]['task_id']}", headers=expert)
-    assert _case(client, student)["removed_done_count"] == 1
+    assert _case(client, student)["student_done_count"] == 2
     client.delete(f"/cases/{_case(client, expert)['case_id']}/tasks", headers=expert)
-    assert _case(client, student)["removed_done_count"] == 2
+    assert _case(client, student)["student_done_count"] == 2
+
+
+def test_a_level_is_the_students_and_not_the_cases(client: TestClient, people) -> None:
+    ids = {
+        role: client.get(f"/users?role={role}", headers=people["expert"]).json()
+        for role in ("Student", "Parent")
+    }
+    second = client.post("/cases", headers=people["expert"], json={
+        "student_id": ids["Student"][0]["user_id"], "parent_id": ids["Parent"][1]["user_id"],
+    }).json()
+    task = _assign(client, people["expert"])[0]
+    client.post(f"/tasks/{task['task_id']}/complete", headers=people["student"])
+    counts = {c["case_id"]: c["student_done_count"] for c in client.get("/cases", headers=people["student"]).json()}
+    assert counts == {second["case_id"]: 1, _case(client, people["student"])["case_id"]: 1}
+
+
+def test_a_case_tells_how_it_is_going(client: TestClient, people) -> None:
+    today = taiwan.today()
+    days = {"late": today - timedelta(days=1), "now": today, "next": today + timedelta(days=1)}
+    tasks = {}
+    for name, day in days.items():
+        [task] = _assign(client, people["expert"], tasks=[{"title": name, "deadline": f"{day} 23:59"}])
+        tasks[name] = task["task_id"]
+    client.post(f"/tasks/{tasks['now']}/comments", headers=people["parent"], json={"content": "加油"})
+
+    def going(name: str) -> tuple[int, ...]:
+        case = _case(client, people[name])
+        return tuple(case[f"{part}_count"] for part in ("overdue", "today", "today_done", "unread_comment"))
+
+    assert going("expert") == (1, 1, 0, 1)
+    assert going("parent") == (1, 1, 0, 0), "nobody has to read their own comment"
+    client.post(f"/tasks/{tasks['late']}/complete", headers=people["student"])
+    assert going("expert") == (0, 2, 1, 1), "what was late counts for the day it is done"
 
 
 def test_a_plan_ends_without_what_was_finished(client: TestClient, people) -> None:
@@ -164,8 +200,8 @@ def test_a_database_from_before_is_brought_up_to_date(
                 (3, "task_completed", 1),
                 (3, "task_completed", 2),
             ]
-            case = conn.execute("SELECT revision, removed_done_count FROM v_case_details").fetchone()
-            assert tuple(case) == (0, 0)
+            case = conn.execute("SELECT removed_done_count FROM v_case_details").fetchone()
+            assert tuple(case) == (0,)
             tasks = conn.execute("SELECT deadline, content FROM tasks ORDER BY task_id")
             assert [tuple(row) for row in tasks] == [
                 ("2026-08-20 18:00", None),
@@ -182,7 +218,7 @@ def test_a_database_from_before_is_brought_up_to_date(
             conn.execute(
                 """
                 INSERT INTO notifications (user_id, type, task_id, case_id, actor_id)
-                VALUES (1, 'task_commented', 1, 1, 3)
+                VALUES (1, 'task_due', 1, 1, 3)
                 """
             )  # Allowed now, and not kept: it is rolled back.
             assert conn.execute("PRAGMA user_version").fetchone()[0] == len(STEPS)
