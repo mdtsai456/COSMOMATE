@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 
 
-from tests.conftest import TestClient, auth_header, login, primary_case_id
+from tests.conftest import TestClient, auth_header, login, opened, primary_case_id
 
 MOODS = ("happy", "calm", "okay", "sad", "angry")
 
@@ -35,14 +35,12 @@ def test_student_can_upsert_mood_and_others_can_read(client: TestClient) -> None
     assert updated.json()["mood"] == "calm"
     assert updated.json()["journal_id"] == body["journal_id"]
 
-    listed = client.get(f"/cases/{case_id}/moods", headers=auth_header(parent))
-    assert listed.status_code == 200, listed.text
-    assert len(listed.json()) == 1
-    assert listed.json()[0]["mood"] == "calm"
+    listed = opened(client, parent, case_id)["moods"]
+    assert len(listed) == 1
+    assert listed[0]["mood"] == "calm"
 
-    expert_list = client.get(f"/cases/{case_id}/moods", headers=auth_header(expert))
-    assert expert_list.status_code == 200
-    assert expert_list.json()[0]["note"] == "晚上比較平靜"
+    expert_list = opened(client, expert, case_id)["moods"]
+    assert expert_list[0]["note"] == "晚上比較平靜"
 
 
 def test_parent_cannot_write_mood(client: TestClient) -> None:
@@ -82,9 +80,7 @@ def test_all_five_moods_accepted(client: TestClient) -> None:
         assert resp.status_code == 200, resp.text
         assert resp.json()["mood"] == mood
 
-    listed = client.get(f"/cases/{case_id}/moods", headers=auth_header(student))
-    assert listed.status_code == 200
-    rows = listed.json()
+    rows = opened(client, student, case_id)["moods"]
     assert len(rows) == 5
     assert [r["mood"] for r in rows] == list(reversed(MOODS))
 
@@ -152,14 +148,13 @@ def test_too_old_mood_date_rejected(client: TestClient) -> None:
     assert resp.status_code == 400
 
 
-def test_outsider_cannot_read_moods(client: TestClient) -> None:
-    student = login(client, "student001")
-    other = login(client, "student002")
-    case_id = primary_case_id(client, student)
-    resp = client.get(f"/cases/{case_id}/moods", headers=auth_header(other))
-    assert resp.status_code == 404
-
-
-def test_moods_require_login(client: TestClient) -> None:
-    resp = client.get("/cases/1/moods")
-    assert resp.status_code == 401
+def test_an_outsider_is_shown_their_own_case_instead(client: TestClient) -> None:
+    student, other = login(client, "student001"), login(client, "student002")
+    path = f"/cases/{primary_case_id(client, student)}/moods"
+    mood = {"mood": "sad", "note": "只給自己人", "entry_date": date.today().isoformat()}
+    assert client.put(path, headers=auth_header(student), json=mood).status_code == 200
+    asked = f"/session?case={primary_case_id(client, student)}"
+    assert "只給自己人" in client.get(asked, headers=auth_header(student)).text
+    assert "只給自己人" not in client.get(asked, headers=auth_header(other)).text
+    assert client.put(path, headers=auth_header(other), json=mood).status_code == 404
+    assert client.put(path, json=mood).status_code == 401

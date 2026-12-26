@@ -10,13 +10,8 @@ from app.db import json_columns, json_list
 _USER = json_columns("u", "user_id", "username", "display_name", "role", "is_active", "created_at")
 
 
-def users_json(conn: sqlite3.Connection, role: str | None = None) -> str:
-    return json_list(
-        conn.execute(
-            f"SELECT {_USER} FROM users u WHERE :role IS NULL OR role = :role ORDER BY user_id",
-            {"role": role},
-        )
-    )
+def users_json(conn: sqlite3.Connection) -> str:
+    return json_list(conn.execute(f"SELECT {_USER} FROM users u ORDER BY user_id"))
 
 
 def user_json(conn: sqlite3.Connection, user_id: int) -> str:

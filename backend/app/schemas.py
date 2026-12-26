@@ -77,6 +77,10 @@ class CaseCreateRequest(Model):
     case_name = Field(optional_text(100), None)
 
 
+class CaseUpdateRequest(Model):
+    expert_id = Field(parse_id)
+
+
 class TaskItemIn(Model):
     title = Field(text(200))
     content = Field(optional_text(2000), None)

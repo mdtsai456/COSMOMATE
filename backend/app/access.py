@@ -17,6 +17,26 @@ def require_role(user: dict[str, Any], *roles: str, detail: str) -> None:
         raise HTTPError(403, detail)
 
 
+def require_active_user(
+    conn: sqlite3.Connection, user_id: int, role: str, role_name: str
+) -> None:
+    found = conn.execute(
+        "SELECT 1 FROM users WHERE user_id = ? AND role = ? AND is_active = 1", (user_id, role)
+    ).fetchone()
+    if found is None:
+        raise HTTPError(400, f"請選擇一位啟用中的{role_name}")
+
+
+def require_assigner(
+    case: sqlite3.Row, assigned_by: int, user: dict[str, Any], *, detail: str
+) -> None:
+    """What the parent assigned is theirs to change. All else is the expert's, whoever that is by now:
+    a case can be handed to another."""
+    theirs = case["parent_id"] if assigned_by == case["parent_id"] else case["expert_id"]
+    if user["user_id"] != theirs:
+        raise HTTPError(403, detail)
+
+
 def require_case(conn: sqlite3.Connection, case_id: int, user: dict[str, Any]) -> sqlite3.Row:
     """The case, or 404 for anyone who is not its student, parent or expert."""
     case = conn.execute("SELECT * FROM cases WHERE case_id = ?", (case_id,)).fetchone()
@@ -46,8 +66,7 @@ def require_task(conn: sqlite3.Connection, task_id: int, user: dict[str, Any]) -
 def require_assigned_task(
     conn: sqlite3.Connection, task_id: int, user: dict[str, Any]
 ) -> sqlite3.Row:
-    """The task, for the person who assigned it."""
+    """The task, for the person who may change it."""
     task = require_task(conn, task_id, user)
-    if task["assigned_by"] != user["user_id"]:
-        raise HTTPError(403, "只有指派這個任務的人可以修改")
+    require_assigner(task, task["assigned_by"], user, detail="只有指派這個任務的人可以修改")
     return task

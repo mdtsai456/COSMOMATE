@@ -91,9 +91,35 @@ function expect(session) {
 /** What was written and is not saved yet, by what it is about. It outlives the form it is in. */
 export const drafts = new Map();
 
+/** What was sent is a draft no more, unless it was written on meanwhile. */
+export function dropDraft(about, sent) {
+  if (drafts.get(about) !== sent) return;
+  drafts.delete(about);
+  // Whatever shows it may be another form by now than the one it was sent from.
+  draw();
+}
+
+/** The drafts on their way to the server. A form that shows one of them must not send it again. */
+export const sending = new Set();
+
+/** Sends a draft by a request that changes something. What fails, or is written on meanwhile, stays. */
+export async function sendDraft(about, request) {
+  const sent = drafts.get(about);
+  sending.add(about);
+  try {
+    const made = await change(request);
+    dropDraft(about, sent);
+    return made;
+  } finally {
+    sending.delete(about);
+    draw();
+  }
+}
+
 /** Forgets everything about whoever was signed in. */
 export function forget() {
   drafts.clear();
+  sending.clear();
   clearTimeout(slow);
   chosen += 1;
   wanted = null;

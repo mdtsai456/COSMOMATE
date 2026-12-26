@@ -75,7 +75,7 @@ function PasswordDialog() {
   );
 }
 
-/** This device is told of nothing more, and then the login ends. The cookie is the server.s to take back. */
+/** This device is told of nothing more, and then the login ends. The cookie is the server's to take back. */
 async function signOut() {
   await turnOff().catch(() => {});
   await api("/auth/logout", { method: "POST" });

@@ -10,7 +10,7 @@ function concerns(c, today) {
   const moods = c.recent_moods;
   const latest = moods.map((m) => m.entry_date).sort().at(-1);
   return [
-    c.overdue_count > 0 && { kind: "overdue", text: `逾期 ${c.overdue_count} 個`, weight: 2 },
+    c.overdue_count > 0 && { kind: "overdue", text: `近七天逾期 ${c.overdue_count} 個`, weight: 2 },
     moodTrend(moods, 7, today) === "down" && { kind: "down", text: "心情比上週低落", weight: 3 },
     !latest && { kind: "quiet", text: "兩週沒寫心情", weight: 1 },
     latest < daysEnding(today, 3)[0] && { kind: "quiet", text: "三天沒寫心情", weight: 1 },

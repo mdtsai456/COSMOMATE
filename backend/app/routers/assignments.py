@@ -2,9 +2,8 @@ from __future__ import annotations
 
 from datetime import datetime
 
-
 from app import taiwan
-from app.access import require_case, require_role
+from app.access import require_assigner, require_case, require_role
 from app.fields import copy_with
 from app.notifications import hand_on_due_news, notify_case
 from app.routers import routes
@@ -72,15 +71,14 @@ def create_assignment(request: Request, case_id: int) -> str:
 def delete_open_tasks(request: Request, case_id: int, assignment_id: int) -> None:
     """Ends an assignment: what is not finished goes, and what is finished stays."""
     user, conn = request.user, request.conn
-    require_case(conn, case_id, user)
+    case = require_case(conn, case_id, user)
     assignment = conn.execute(
         "SELECT assigned_by FROM task_assignments WHERE assignment_id = ? AND case_id = ?",
         (assignment_id, case_id),
     ).fetchone()
     if assignment is None:
         raise HTTPError(404, "找不到這次指派")
-    if assignment["assigned_by"] != user["user_id"]:
-        raise HTTPError(403, "只有指派這些任務的人可以刪除")
+    require_assigner(case, assignment["assigned_by"], user, detail="只有指派這些任務的人可以刪除")
     going = conn.execute(
         "SELECT task_id FROM tasks WHERE assignment_id = ? AND completed_at IS NULL", (assignment_id,)
     )

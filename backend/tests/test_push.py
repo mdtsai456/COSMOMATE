@@ -7,6 +7,7 @@ import json
 import threading
 from base64 import urlsafe_b64decode
 from contextlib import closing
+from http.client import BadStatusLine
 
 import pytest
 from cryptography.hazmat.primitives import hashes
@@ -37,6 +38,9 @@ def _bytes(text: str) -> bytes:
         ("https://evilpush.apple.com.example/abc", False),
         ("https://xfcm.googleapis.com/abc", False),
         ("https://[broken", False),
+        (f"{PHONE} def", False),
+        (f"{PHONE}é", False),
+        (f"{PHONE}\r\nX: y", False),
     ],
 )
 def test_only_those_who_make_browsers_are_called(endpoint: str, ours: bool) -> None:
@@ -108,6 +112,48 @@ def test_phones_are_told_of_what_is_new_and_unread(
         assert tell() == [PHONE]
         assign()
         assert tell() == [], "a browser that is gone is forgotten"
+
+
+@pytest.mark.parametrize("broken", [f"{PHONE} def", f"{PHONE}é"])
+def test_an_address_that_cannot_be_called_keeps_no_other_waiting(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, broken: str
+) -> None:
+    """One from before such addresses were refused."""
+    expert, student = (auth_header(login(client, f"{name}001")) for name in ("expert", "student"))
+    client.put("/push/subscription", headers=student, json={"endpoint": PHONE})
+    case_id = primary_case_id(client, login(client, "expert001"))
+    pushed: list[str] = []
+    really_send = push.send
+
+    def send(endpoint: str, key: push.Key) -> int:
+        if endpoint == broken:
+            return really_send(endpoint, key)
+        pushed.append(endpoint)
+        return 503
+
+    monkeypatch.setattr(push, "send", send)
+    with closing(get_connection()) as conn:
+        conn.execute(
+            "INSERT INTO push_subscriptions (endpoint, user_id) SELECT ?, user_id FROM push_subscriptions",
+            (broken,),
+        )
+        conn.commit()
+        news = push.News(conn)
+        client.post(f"/cases/{case_id}/assignments", headers=expert, json={"tasks": [{"title": "任務"}]})
+        for _ in range(push.TRIES + 1):
+            asyncio.run(news.tell())
+    assert pushed == [PHONE] * push.TRIES
+
+
+@pytest.mark.parametrize("failure", [BadStatusLine("nonsense"), TimeoutError()])
+def test_an_answer_that_makes_no_sense_is_none(
+    monkeypatch: pytest.MonkeyPatch, failure: Exception
+) -> None:
+    def fail(*_args: object, **_more: object) -> None:
+        raise failure
+
+    monkeypatch.setattr(push.HTTPSConnection, "request", fail)
+    assert push.send(PHONE, push.Key()) == 0
 
 
 def test_a_push_service_that_does_not_answer_keeps_no_login_waiting(

@@ -10,10 +10,11 @@ import asyncio
 import json
 import logging
 import os
+import re
 import sqlite3
 from base64 import urlsafe_b64decode, urlsafe_b64encode
 from concurrent.futures import ThreadPoolExecutor
-from http.client import HTTPSConnection
+from http.client import HTTPException, HTTPSConnection
 from time import time
 from urllib.parse import urlsplit
 
@@ -35,6 +36,9 @@ SENDERS = 8
 
 
 def is_push_service(endpoint: str) -> bool:
+    # What cannot be written into a request is no address.
+    if not re.fullmatch(r"[!-~]+", endpoint):
+        return False
     try:
         url = urlsplit(endpoint)
         host = url.hostname or ""
@@ -107,7 +111,8 @@ def send(endpoint: str, key: Key) -> int:
             "POST", path, headers={"TTL": "86400", "Content-Length": "0", "Authorization": key.sign(endpoint)}
         )
         return connection.getresponse().status
-    except OSError:
+    except (OSError, HTTPException, ValueError):
+        # One that fails must not keep the others from being told.
         return 0
     finally:
         connection.close()

@@ -3,33 +3,17 @@ from __future__ import annotations
 from asyncio import to_thread
 from typing import Any
 
-from app.access import require_role
+from app.access import require_active_user, require_role
 from app.auth import hash_new_password
-from app.cases import all_cases_json
-from app.fields import one_of
+from app.cases import hand_over
 from app.routers import routes
-from app.schemas import ROLES, UserCreateRequest, UserUpdateRequest
-from app.users import add_user, change_user, user_json, users_json
+from app.schemas import CaseUpdateRequest, UserCreateRequest, UserUpdateRequest
+from app.users import add_user, change_user, user_json
 from app.web import HTTPError, Request
 
 
 def _require_admin(request: Request) -> None:
     require_role(request.user, "Admin", detail="需要管理者權限")
-
-
-@routes.add("GET", "/admin/users")
-def list_all_users(request: Request) -> str:
-    _require_admin(request)
-    role = request.query().get("role")
-    if role is not None:
-        role = one_of(*ROLES)(role, ["query", "role"])
-    return users_json(request.conn, role)
-
-
-@routes.add("GET", "/admin/cases")
-def list_all_cases(request: Request) -> str:
-    _require_admin(request)
-    return all_cases_json(request.conn)
 
 
 @routes.add("POST", "/admin/users", status=201)
@@ -63,3 +47,17 @@ async def update_user(request: Request, user_id: int) -> str:
     change_user(conn, user_id, **changes)
     conn.commit()
     return user_json(conn, user_id)
+
+
+@routes.add("PATCH", "/admin/cases/{case_id}", status=204)
+def update_case(request: Request, case_id: int) -> None:
+    """Gives the case to another expert, as when the one it had has left."""
+    _require_admin(request)
+    conn, expert_id = request.conn, request.read(CaseUpdateRequest).expert_id
+    case = conn.execute("SELECT * FROM cases WHERE case_id = ?", (case_id,)).fetchone()
+    if case is None:
+        raise HTTPError(404, "找不到這個 Case")
+    require_active_user(conn, expert_id, "Expert", "專家")
+    if expert_id != case["expert_id"]:
+        hand_over(conn, case, expert_id)
+        conn.commit()

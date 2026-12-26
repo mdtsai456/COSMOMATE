@@ -7,6 +7,7 @@ import {
   deadlineKey,
   dueLabel,
   formatTime,
+  hasPassed,
   planDays,
   shortDay,
   todayKey,
@@ -68,4 +69,11 @@ test("a plan falls on its weekdays, from its first day on", () => {
     "2026-12-24", "2026-12-28", "2026-12-31", "2027-01-04",
   ]);
   assert.deepEqual(planDays("2026-12-24", [], 2), []);
+});
+
+test("a time has passed from the minute after it, as either of the two ways writes it", () => {
+  const now = new Date("2026-12-24T12:00:30+08:00");
+  assert.equal(hasPassed("2026-12-24 11:59", now), true);
+  assert.equal(hasPassed("2026-12-24T11:59", now), true);
+  assert.equal(hasPassed("2026-12-24T12:00", now), false);
 });

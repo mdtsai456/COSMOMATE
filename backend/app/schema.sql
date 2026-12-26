@@ -22,7 +22,6 @@ CREATE TABLE IF NOT EXISTS users (
     display_name   TEXT NOT NULL,
     role           TEXT NOT NULL
                    CHECK (role IN ('Student', 'Parent', 'Expert', 'Admin')),
-    email          TEXT UNIQUE,
     password_hash  TEXT,
     is_active      INTEGER NOT NULL DEFAULT 1
                    CHECK (is_active IN (0, 1)),
@@ -195,6 +194,10 @@ ON users(role);
 CREATE INDEX IF NOT EXISTS idx_notifications_user_unread
 ON notifications(user_id, is_read);
 
+-- 每次更新頁面都要最新的一百則；沒有這個索引，就要先排序這個人的全部通知。
+CREATE INDEX IF NOT EXISTS idx_notifications_user_newest
+ON notifications(user_id, notification_id);
+
 -- 刪除 Task 時會連帶刪除它的通知；沒有這個索引，每刪一筆就要掃過整張表。
 CREATE INDEX IF NOT EXISTS idx_notifications_task
 ON notifications(task_id);
@@ -288,8 +291,9 @@ ON task_assignments(case_id);
 CREATE INDEX IF NOT EXISTS idx_assignment_assigned_by
 ON task_assignments(assigned_by);
 
-CREATE INDEX IF NOT EXISTS idx_tasks_assignment
-ON tasks(assignment_id);
+-- 含完成與截止時間，統計 Case 近況時不必讀取任務本身。
+CREATE INDEX IF NOT EXISTS idx_tasks_assignment_times
+ON tasks(assignment_id, completed_at, deadline);
 
 -- =========================================================
 -- 8. Push（手機提醒）
