@@ -1,105 +1,88 @@
 /** The numbers behind the status report. Everything is null when there is nothing to measure. */
 
 import { daysEnding, deadlineKey } from "./dates.js";
-import { MOODS } from "./moods.js";
+import { moodScore } from "./moods.js";
 import { isDone } from "./progress.js";
 
-const MOOD_SCORES = Object.fromEntries(MOODS.map((m) => [m.id, m.score]));
+const average = (nums) => (nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : null);
+const difference = (now, before) => (now == null || before == null ? null : now - before);
 
-function average(nums) {
-  return nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : null;
+/** A mood that differs by less than this on average is the same mood. */
+const NOTICEABLE = 0.4;
+/** With fewer entries than this, a single day would decide. */
+const ENOUGH = 3;
+
+/** The last `days` days, and as many before them. */
+const windows = (days, today) => {
+  const all = daysEnding(today, days * 2);
+  return [all.slice(days), all.slice(0, days)];
+};
+
+/** How the moods of the last days compare with those before: "down", "up", "same", or null. */
+export function moodTrend(moods, days, today) {
+  const byDay = new Map(moods.map((m) => [m.entry_date, moodScore(m.mood)]));
+  const [now, before] = windows(days, today).map((keys) =>
+    keys.map((key) => byDay.get(key)).filter((score) => score != null)
+  );
+  if (now.length < ENOUGH || before.length < ENOUGH) return null;
+  const change = average(now) - average(before);
+  if (Math.abs(change) < NOTICEABLE) return "same";
+  return change < 0 ? "down" : "up";
 }
 
-/** Sample standard deviation. */
-function deviation(nums) {
-  const mean = average(nums);
-  return Math.sqrt(nums.reduce((sum, n) => sum + (n - mean) ** 2, 0) / (nums.length - 1));
-}
-
-function difference(now, before) {
-  return now == null || before == null ? null : now - before;
-}
-
-/** Share of tasks done, among those due on the given days. */
-function completionRate(tasks, days) {
-  const due = tasks.filter((t) => days.includes(deadlineKey(t.deadline)));
-  return due.length ? due.filter(isDone).length / due.length : null;
-}
-
-function negativeRatio(scores) {
-  return scores.length ? scores.filter((n) => n < 0).length / scores.length : null;
-}
-
-/** How often a negative entry is followed by a non-negative one. */
-function recoveryRate(scores) {
-  const next = scores.slice(1).filter((_, i) => scores[i] < 0);
-  return next.length ? next.filter((n) => n >= 0).length / next.length : null;
-}
-
-/** Change across the window along the least-squares line, so no single day decides the trend. */
-function fittedChange(points, span) {
-  if (points.length < 2) return null;
-  const mx = average(points.map((p) => p.x));
-  const my = average(points.map((p) => p.y));
-  const cov = points.reduce((sum, p) => sum + (p.x - mx) * (p.y - my), 0);
-  const varX = points.reduce((sum, p) => sum + (p.x - mx) ** 2, 0);
-  return (cov / varX) * span;
-}
-
-/** Smoothed score per day over all history, so a day reads the same in every range. */
-function ewmaByDay(moods) {
-  const alpha = 0.45;
+/** Each day's score eased by those before it, over all history, so a day reads the same in every range. */
+function smoothed(moods) {
   const byDay = new Map();
-  let ewma = null;
-  [...moods]
-    .sort((a, b) => a.entry_date.localeCompare(b.entry_date))
-    .forEach((m) => {
-      const score = MOOD_SCORES[m.mood];
-      ewma = ewma == null ? score : alpha * score + (1 - alpha) * ewma;
-      byDay.set(m.entry_date, ewma);
-    });
+  let level = null;
+  for (const m of [...moods].sort((a, b) => a.entry_date.localeCompare(b.entry_date))) {
+    level = level == null ? moodScore(m.mood) : 0.45 * moodScore(m.mood) + 0.55 * level;
+    byDay.set(m.entry_date, level);
+  }
   return byDay;
 }
 
 export function buildReport({ tasks, moods, days, today }) {
-  const keys = daysEnding(today, days);
-  const prevKeys = daysEnding(today, days * 2).slice(0, days);
-  const scoreByDay = new Map(moods.map((m) => [m.entry_date, MOOD_SCORES[m.mood]]));
-  const scoresOn = (dayKeys) => dayKeys.map((k) => scoreByDay.get(k)).filter((n) => n != null);
+  const [keys, keysBefore] = windows(days, today);
+  const moodOn = new Map(moods.map((m) => [m.entry_date, m]));
+  const levelOn = smoothed(moods);
+  const dueOn = new Map();
+  for (const task of tasks) {
+    const day = deadlineKey(task.deadline);
+    // What is still to do today says nothing yet.
+    if (!isDone(task) && day >= today) continue;
+    if (!dueOn.has(day)) dueOn.set(day, []);
+    dueOn.get(day).push(task);
+  }
 
-  const ewmaMap = ewmaByDay(moods);
-  const series = keys.map((key) => ({ key, ewma: ewmaMap.get(key) ?? null }));
-  const scores = scoresOn(keys);
-  const prevScores = scoresOn(prevKeys);
-  const points = keys
-    .map((key, x) => ({ x, y: scoreByDay.get(key) }))
-    .filter((p) => p.y != null);
+  const dayOf = (key) => {
+    const due = dueOn.get(key) ?? [];
+    return {
+      key,
+      mood: moodOn.get(key) ?? null,
+      level: levelOn.get(key) ?? null,
+      due: due.length,
+      done: due.filter(isDone).length,
+    };
+  };
+  const summary = (list) => {
+    const [due, done] = ["due", "done"].map((name) => list.reduce((n, d) => n + d[name], 0));
+    const noted = list.filter((d) => d.mood);
+    const low = noted.filter((d) => moodScore(d.mood.mood) < 0).length;
+    return { due, done, rate: due ? done / due : null, noted: noted.length, low };
+  };
 
-  const avg7 = average(scoresOn(daysEnding(today, 7)));
-  const negRatio = negativeRatio(scores);
-  const recovery = recoveryRate(scores);
-  const taskNow = completionRate(tasks, keys);
-  const volIndex = scores.length > 1 ? Math.min(1, deviation(scores) / 2) : null;
-
+  const series = keys.map(dayOf);
+  const now = summary(series);
+  const before = summary(keysBefore.map(dayOf));
   return {
     series,
-    hasMoods: scores.length > 0,
-    avg7,
-    avg7Delta: difference(avg7, average(scoresOn(daysEnding(today, 14).slice(0, 7)))),
-    ewmaLast: series.filter((d) => d.ewma != null).at(-1)?.ewma ?? null,
-    trend: fittedChange(points, days - 1),
-    negRatio,
-    negRatioDelta: difference(negRatio, negativeRatio(prevScores)),
-    recovery,
-    recoveryDelta: difference(recovery, recoveryRate(prevScores)),
-    changes: scores.filter((n, i) => i > 0 && n !== scores[i - 1]).length,
-    volIndex,
-    moodShares: MOODS.map((m) => ({
-      ...m,
-      share: scores.length ? scores.filter((n) => n === m.score).length / scores.length : 0,
-    })),
-    taskRate: taskNow,
-    taskDelta: difference(taskNow, completionRate(tasks, prevKeys)),
-    dailyTasks: keys.map((key) => ({ key, pct: completionRate(tasks, [key]) })),
+    ...now,
+    trend: moodTrend(moods, days, today),
+    rateChange: difference(now.rate, before.rate),
+    lowChange: before.noted >= ENOUGH ? now.low - before.low : null,
+    /** Days to ask about, latest first: a low mood, or not one of several tasks done. */
+    notable: series
+      .filter((d) => (d.mood && moodScore(d.mood.mood) < 0) || (d.due > 1 && !d.done && d.key < today))
+      .reverse(),
   };
 }

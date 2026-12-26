@@ -19,6 +19,13 @@ const taiwanClock = (now) =>
 
 export const todayKey = (now = new Date()) => taiwanClock(now).slice(0, 10);
 
+/** The server stores timestamps as UTC without a zone, e.g. "2026-12-23 11:27:38". */
+const fromUtc = (utc) => new Date(`${utc.replace(" ", "T")}Z`);
+
+/** The day it was in Taiwan at a timestamp, and the time of that day. */
+export const taiwanDay = (utc) => taiwanClock(fromUtc(utc)).slice(0, 10);
+export const taiwanTime = (utc) => taiwanClock(fromUtc(utc)).slice(11);
+
 /** The start of a day, for counting days and naming them. */
 export const fromKey = (key) => {
   const [y, m, d] = key.split("-").map(Number);
@@ -66,12 +73,13 @@ export function dueLabel(deadline, now = new Date()) {
 /** A deadline as a datetime-local input takes it. */
 export const deadlineInputValue = (deadline) => deadline?.replace(" ", "T") ?? "";
 
-/** The server stores timestamps as UTC without a zone, e.g. "2026-12-23 11:27:38". */
-export function formatTime(utc) {
-  return new Date(`${utc.replace(" ", "T")}Z`).toLocaleString("zh-TW", {
-    dateStyle: "short",
-    timeStyle: "short",
-    timeZone: "Asia/Taipei",
-    hourCycle: "h23",
-  });
+/** A timestamp in few words: "今天 19:27", "12/23（三）19:27". */
+export const formatTime = (utc, now) => dueLabel(taiwanClock(fromUtc(utc)), now).text;
+
+/** The days of a plan: each of the weekdays, 1 for Monday, in the weeks that begin with `start`. */
+export function planDays(start, weekdays, weeks) {
+  const first = fromKey(start);
+  return Array.from({ length: weeks * 7 }, (_, i) =>
+    dateKey(new Date(first.getFullYear(), first.getMonth(), first.getDate() + i))
+  ).filter((key) => weekdays.includes(fromKey(key).getDay() || 7));
 }

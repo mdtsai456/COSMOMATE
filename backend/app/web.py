@@ -49,6 +49,13 @@ class Request:
 
         return dict(parse_qsl(self.query_text, keep_blank_values=True))
 
+    def cookie(self, wanted: str) -> str:
+        for part in self.headers.get("cookie", "").split(";"):
+            name, _, value = part.strip().partition("=")
+            if name == wanted:
+                return value
+        return ""
+
     def read[M: Model](self, model: type[M]) -> M:
         """The body, checked."""
         if not self.body:
@@ -93,6 +100,7 @@ class Routes:
         """What answers this request. None when it is for the page."""
         given = path.split("/")
         allowed = []
+        method = "GET" if method == "HEAD" else method
         for wanted, parts, endpoint, public, status in self._by_shape.get(len(given), ()):
             if not all(p == g or (p[:1] == "{" and g) for p, g in zip(parts, given)):
                 continue
@@ -102,7 +110,7 @@ class Routes:
             named = [(p, g) for p, g in zip(parts, given) if p[:1] == "{"]
             return endpoint, named, public, status
         # What cannot be read here may still be a file of the page, which says itself when it is not.
-        if allowed and method not in ("GET", "HEAD"):
+        if allowed and method != "GET":
             raise HTTPError(405, "Method Not Allowed", {"allow": ", ".join(allowed)})
         return None
 

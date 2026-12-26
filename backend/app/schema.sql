@@ -49,8 +49,6 @@ CREATE TABLE IF NOT EXISTS cases (
     parent_id      INTEGER NOT NULL,
     expert_id      INTEGER NOT NULL,
 
-    -- 這個 Case 的任務、留言或心情每變更一次就加一；畫面比對它就知道要不要重新載入。
-    revision       INTEGER NOT NULL DEFAULT 0,
     -- 已完成、後來被刪除的任務數；學生靠它們得到的等級不會跟著消失。
     removed_done_count INTEGER NOT NULL DEFAULT 0,
 
@@ -154,15 +152,16 @@ CREATE TABLE IF NOT EXISTS tasks (
 );
 
 -- =========================================================
--- 5. Notifications（指派／完成／留言提醒）
+-- 5. Notifications（指派／完成／留言／即將截止）
 -- 一次派發只發一則，掛在其中最先要做的 Task 上。
 -- 一個 Task 的留言，每人最多一則，說的是最新的那一筆；讀了留言就算已讀。
+-- 同一時間截止的 Task 只提醒學生一次，也掛在其中一個 Task 上。
 -- =========================================================
 CREATE TABLE IF NOT EXISTS notifications (
     notification_id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id         INTEGER NOT NULL,
     type            TEXT NOT NULL
-                    CHECK (type IN ('task_assigned', 'task_completed', 'task_commented')),
+                    CHECK (type IN ('task_assigned', 'task_completed', 'task_commented', 'task_due')),
     task_id         INTEGER NOT NULL,
     case_id         INTEGER NOT NULL,
     actor_id        INTEGER NOT NULL,
@@ -293,13 +292,35 @@ CREATE INDEX IF NOT EXISTS idx_tasks_assignment
 ON tasks(assignment_id);
 
 -- =========================================================
--- 8. View：Case 完整資訊
+-- 8. Push（手機提醒）
+-- 每個開啟提醒的瀏覽器一筆；endpoint 是瀏覽器廠商給的網址。
+-- 簽章用的金鑰只有一把，第一次有人開啟提醒時由後端產生。
+-- =========================================================
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+    endpoint       TEXT PRIMARY KEY,
+    user_id        INTEGER NOT NULL,
+    created_at     TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    FOREIGN KEY (user_id)
+        REFERENCES users(user_id)
+        ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_push_subscriptions_user
+ON push_subscriptions(user_id);
+
+CREATE TABLE IF NOT EXISTS push_key (
+    only_one       INTEGER PRIMARY KEY CHECK (only_one = 1),
+    private_key    TEXT NOT NULL
+);
+
+-- =========================================================
+-- 9. View：Case 完整資訊
 -- =========================================================
 CREATE VIEW IF NOT EXISTS v_case_details AS
 SELECT
     c.case_id,
     c.case_name,
-    c.revision,
     c.removed_done_count,
 
     c.student_id,

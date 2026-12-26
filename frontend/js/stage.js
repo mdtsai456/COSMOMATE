@@ -55,6 +55,6 @@ export const loginForm = () => `
         </svg>
       </button>
     </div>
-    <p class="error" role="alert" data-error></p>
+    <p class="error" id="login-error" role="alert"></p>
     <button type="submit" class="btn btn--wide">登入</button>
   </form>`;

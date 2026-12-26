@@ -6,6 +6,7 @@ requires-python = ">=3.12"
 dependencies = [
     "bcrypt>=5.0.0",
     "boto3>=1.44.10",
+    "cryptography>=51.0.1",
     "httptools>=0.8.0",
     "uvloop>=0.22.1; sys_platform != 'win32'",
 ]

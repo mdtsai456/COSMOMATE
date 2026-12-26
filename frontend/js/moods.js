@@ -7,6 +7,8 @@ export const MOODS = [
   { id: "angry", label: "生氣", score: -2 },
 ];
 
-export const moodLabel = (id) => MOODS.find((m) => m.id === id).label;
+const known = new Map(MOODS.map((m) => [m.id, m]));
 
+export const moodLabel = (id) => known.get(id).label;
+export const moodScore = (id) => known.get(id).score;
 export const moodImage = (id) => `/img/mood-${id}.webp`;

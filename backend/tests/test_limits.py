@@ -57,7 +57,7 @@ def test_a_deadline_is_kept_in_one_format(
 def test_a_plan_takes_the_longest_content_and_only_one_task(client: TestClient) -> None:
     expert = login(client, "expert001")
     path = f"/cases/{primary_case_id(client, expert)}/assignments"
-    plan = {"daily_duration": "10 分鐘", "times_per_week": 1, "weeks": 1}
+    plan = {"daily_duration": "10 分鐘", "weekdays": [1], "weeks": 1}
     task = {"title": "任務", "content": "長" * 2000}
 
     one = client.post(path, headers=auth_header(expert), json={"tasks": [task], "recurring": plan})
@@ -88,14 +88,14 @@ def test_passwords_can_only_be_guessed_a_few_times(
     for name in ("expert001", "nobody"):
         assert {_try(client, name, "wrong") for _ in range(login_limit.TRIES)} == {401}
         assert _try(client, name, "password123") == 429
-    assert _try(client, "parent001", "password123") == 200, "others are not held up"
+    assert _try(client, "parent001", "password123") == 204, "others are not held up"
 
     clock[0] += login_limit.WINDOW_SECONDS
-    assert _try(client, "expert001", "password123") == 200
+    assert _try(client, "expert001", "password123") == 204
 
 
 def test_signing_in_forgets_the_tries_before(client: TestClient) -> None:
     for _ in range(3):
         for _ in range(login_limit.TRIES - 1):
             assert _try(client, "expert001", "wrong") == 401
-        assert _try(client, "expert001", "password123") == 200
+        assert _try(client, "expert001", "password123") == 204

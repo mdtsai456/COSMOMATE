@@ -5,8 +5,11 @@ from typing import Any
 
 
 from app.access import require_assigned_task, require_role, require_task
-from app.cases import keep_done_count, record_change
-from app.notifications import hand_on_assignment_news, notify_case, notify_comment
+from app.cases import keep_done_count
+from app.notifications import (
+    forget_due_news, hand_on_assignment_news, hand_on_due_news, notify_case, notify_comment,
+    remind_again,
+)
 from app.schemas import CommentCreateRequest, TaskUpdateRequest
 from app.tasks import task_json
 from app.web import HTTPError, Request, to_json
@@ -25,13 +28,15 @@ def update_task(request: Request, task_id: int) -> str:
     if task["completed_at"] is not None:
         raise HTTPError(409, "已完成的任務無法再修改")
 
+    if "deadline" in updates and updates["deadline"] != task["deadline"]:
+        hand_on_due_news(conn, [task_id])
+        remind_again(conn, task["case_id"], updates["deadline"])
     # The column names are the fields of TaskUpdateRequest.
     columns = ", ".join(f"{name} = :{name}" for name in updates)
     conn.execute(
         f"UPDATE tasks SET {columns}, updated_at = CURRENT_TIMESTAMP WHERE task_id = :task_id",
         {**updates, "task_id": task_id},
     )
-    record_change(conn, task["case_id"])
     conn.commit()
     return task_json(conn, user["user_id"], task_id)
 
@@ -42,8 +47,8 @@ def delete_task(request: Request, task_id: int) -> None:
     task = require_assigned_task(conn, task_id, user)
     keep_done_count(conn, "t.task_id", task_id)
     hand_on_assignment_news(conn, task)
+    hand_on_due_news(conn, [task_id])
     conn.execute("DELETE FROM tasks WHERE task_id = ?", (task_id,))
-    record_change(conn, task["case_id"])
     conn.commit()
 
 
@@ -65,7 +70,7 @@ def complete_task(request: Request, task_id: int) -> str:
     if completed.rowcount == 0:
         raise HTTPError(409, "這個任務已經完成了")
     notify_case(conn, "task_completed", task, task_id, user["user_id"])
-    record_change(conn, task["case_id"])
+    forget_due_news(conn, task_id)
     conn.commit()
     return task_json(conn, user["user_id"], task_id)
 
@@ -90,7 +95,6 @@ def undo_complete_task(request: Request, task_id: int) -> str:
     conn.execute(
         "DELETE FROM notifications WHERE task_id = ? AND type = 'task_completed'", (task_id,)
     )
-    record_change(conn, task["case_id"])
     conn.commit()
     return task_json(conn, user["user_id"], task_id)
 
@@ -169,6 +173,5 @@ def create_comment(request: Request, task_id: int) -> str:
     )
     _mark_comments_read(conn, task_id, user["user_id"])
     notify_comment(conn, task, task_id, user["user_id"])
-    record_change(conn, task["case_id"])
     conn.commit()
     return to_json(_fetch_comments(conn, task_id)[created.lastrowid])

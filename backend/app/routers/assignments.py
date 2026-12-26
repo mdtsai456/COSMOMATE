@@ -5,9 +5,8 @@ from datetime import datetime
 
 from app import taiwan
 from app.access import require_case, require_role
-from app.cases import record_change
 from app.fields import copy_with
-from app.notifications import notify_case
+from app.notifications import hand_on_due_news, notify_case
 from app.routers import routes
 from app.schemas import AssignmentCreateRequest, RecurringPlanIn, TaskItemIn
 from app.tasks import expand_recurring_dates, tasks_json
@@ -15,13 +14,13 @@ from app.web import HTTPError, Request
 
 
 def expand_recurring_task(template: TaskItemIn, plan: RecurringPlanIn) -> list[TaskItemIn]:
-    """The first session is due at the template's deadline, or else today."""
+    """The plan begins on the day of the template's deadline, or else today, and keeps its time."""
     if template.deadline:
         start = datetime.fromisoformat(template.deadline)
     else:
         start = datetime.combine(taiwan.today(), taiwan.DUE_TIME)
     try:
-        sessions = expand_recurring_dates(start, plan.times_per_week, plan.weeks)
+        sessions = expand_recurring_dates(start, plan.weekdays, plan.weeks)
     except OverflowError as exc:
         raise HTTPError(422, "開始日期不是有效的日期") from exc
 
@@ -64,7 +63,6 @@ def create_assignment(request: Request, case_id: int) -> str:
     ]
     # Told once, however many tasks there are. The first is the one to do first.
     notify_case(conn, "task_assigned", case, task_ids[0], user["user_id"])
-    record_change(conn, case_id)
     conn.commit()
     created = tasks_json(conn, user["user_id"], "ta.assignment_id", assignment_id)
     return f'{{"assignment_id":{assignment_id},"case_id":{case_id},"tasks":{created}}}'
@@ -83,6 +81,10 @@ def delete_open_tasks(request: Request, case_id: int, assignment_id: int) -> Non
         raise HTTPError(404, "找不到這次指派")
     if assignment["assigned_by"] != user["user_id"]:
         raise HTTPError(403, "只有指派這些任務的人可以刪除")
+    going = conn.execute(
+        "SELECT task_id FROM tasks WHERE assignment_id = ? AND completed_at IS NULL", (assignment_id,)
+    )
+    hand_on_due_news(conn, [row["task_id"] for row in going])
     conn.execute(
         "DELETE FROM tasks WHERE assignment_id = ? AND completed_at IS NULL", (assignment_id,)
     )
@@ -93,5 +95,4 @@ def delete_open_tasks(request: Request, case_id: int, assignment_id: int) -> Non
         """,
         {"id": assignment_id},
     )
-    record_change(conn, case_id)
     conn.commit()

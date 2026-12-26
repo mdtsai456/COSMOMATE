@@ -16,7 +16,7 @@ _KINDS = {
     ".js": "text/javascript; charset=utf-8",
     ".webp": "image/webp",
     ".png": "image/png",
-    ".svg": "image/svg+xml",
+    ".webmanifest": "application/manifest+json",
 }
 _PATH = re.compile(r"/[A-Za-z0-9._/-]*")
 _INLINE_SCRIPT = re.compile(rb"<script>(.*?)</script>", re.DOTALL)

@@ -8,10 +8,9 @@ from hmac import compare_digest
 
 from app.routers import routes
 from app.taiwan import TAIWAN_TIME, as_deadline
-from app.web import HTTPError, Request, Response, to_json
+from app.web import HTTPError, Request, to_json
 
 log = logging.getLogger("cosmomate")
-NO_STORE = {"Cache-Control": "no-store"}
 LEAD_TIME = timedelta(minutes=5)
 
 
@@ -27,10 +26,10 @@ def client_address(request: Request) -> str:
 def verify_watch_key(key: str | None, client: str) -> None:
     expected = os.getenv("WATCH_DEVICE_KEY")
     if not expected:
-        raise HTTPError(503, "Watch not configured", NO_STORE)
+        raise HTTPError(503, "Watch not configured")
     if not key or not compare_digest(key.encode(), expected.encode()):
         log.warning("Watch credential rejected for client %s", client)
-        raise HTTPError(401, "Invalid watch credential", NO_STORE)
+        raise HTTPError(401, "Invalid watch credential")
 
 
 def notify_at(deadline: str, now: datetime) -> str:
@@ -40,10 +39,10 @@ def notify_at(deadline: str, now: datetime) -> str:
 
 
 @routes.add("GET", "/watch/students/{student_code:text}/reminders", public=True)
-def student_reminders(request: Request, student_code: str) -> Response:
+def student_reminders(request: Request, student_code: str) -> str:
     conn = request.conn
     verify_watch_key(request.headers.get("x-watch-key"), client_address(request))
-    not_available = HTTPError(404, "Student not available", NO_STORE)
+    not_available = HTTPError(404, "Student not available")
     if not re.fullmatch(r"[0-9]{3}", student_code):
         raise not_available
 
@@ -74,4 +73,4 @@ def student_reminders(request: Request, student_code: str) -> Response:
         }
         for row in rows
     ]
-    return Response(to_json(reminders).encode(), headers=NO_STORE)
+    return to_json(reminders)

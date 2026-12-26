@@ -8,6 +8,8 @@
     <title>CosmoMate 共育星球</title>
     <script>/* early */</script>
     <link rel="icon" type="image/png" href="/img/itri-mark.png" />
+    <link rel="apple-touch-icon" href="/img/icon-180.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
     <style>/* styles */</style>
   </head>
   <body class="stage-active">
@@ -19,13 +21,9 @@
         <path fill="url(#ring)" d="m1042 717l-2-17c0-28-15-45-42-45-19 0-17-7 3-9 25-2 38-16 39-46 1-20 5-26 6-8 2 36 16 55 44 55 6 0 8 0 9 2 1 3-5 6-14 6-21 0-36 18-38 46-1 17-2 21-5 16zm-571-25l-15-5-7-2c-20 0-46-51-36-72l3-11 2-8 2-6c3-9 12-31 20-44l5-9c6-16 54-76 56-70l5 16c7 20 7 20 0 29-5 7-21 38-21 41l-2 7c-7 14-9 44-4 53 11 16 41 25 67 19l31-8 21-7 14-6 11-4 25-11 53-29 12-7 38-23 16-10 3-2 13-11 19-13 14-11 13-10 11-8 12-9 9-7c10-6 102-96 125-123 32-37 53-69 67-101 9-23 2-50-16-59-15-8-57-9-70-3l-12 3-11 2-5 2-8 2-8 3-12 4-7 3-15-8-17-9c-11 0-8-8 6-13l23-10 15-7 28-11 45-14 16-3 14-4c7-2 61-2 62 0l5 2c34 0 55 56 37 98-10 20-22 44-31 58l-13 21-12 15-18 24-16 19-8 9c0 2-60 64-78 80l-31 28-28 23-25 20-13 10-4 3c-3 4-27 21-45 33l-24 17-20 13-15 9-7 4-13 9-12 7-8 4c-14 10-82 44-100 51l-18 7c-11 5-34 13-41 14l-41 7c-9 2-19 2-31-1zm10-488l-1-17c0-38-20-61-55-65-18-1-20-5-5-6 40-4 56-20 63-61l4-20 2 20c1 37 16 53 55 60 13 3 13 4-3 7-31 5-48 23-51 54-3 27-4 29-6 29l-3-1zm677-83l-2-13c-3-25-16-39-40-42-18-2-16-6 2-6 23 0 43-24 38-44-2-5 2-11 5-11 2 1 3 3 3 14 1 28 14 41 42 41 13 0 12 5-1 7-26 3-39 16-41 40-1 12-4 18-6 14z" />
       </symbol>
     </svg>
-    <!-- These stay while the page under them is drawn again. -->
-    <div class="messages">
-      <p id="toast" class="toast" role="alert"></p>
-      <div id="notice" class="notice" role="status"></div>
-    </div>
+    <!-- Outside of what is drawn again, so it is read out and stays put. -->
+    <p id="toast" class="toast" role="alert" popover="manual"></p>
     <div id="app"><!-- stage --></div>
-    <div id="modal-root"></div>
     <script>/* script */</script>
   </body>
 </html>

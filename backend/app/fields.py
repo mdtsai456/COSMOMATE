@@ -79,6 +79,12 @@ def one_of(*allowed: str) -> Check:
     return check
 
 
+def truth(value: Any, loc: list[Any]) -> bool:
+    if not isinstance(value, bool):
+        raise Invalid(loc, "Input should be a valid boolean", "bool_type")
+    return value
+
+
 def list_of(check: Check, low: int = 0, high: int | None = None) -> Check:
     def check_all(value: Any, loc: list[Any]) -> list[Any]:
         if not isinstance(value, list):

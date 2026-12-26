@@ -1,84 +1,63 @@
-import { state } from "./state.js";
+/** Talks to the server. The browser adds the login by itself: no script here can read it. */
 
-/** Announces that the user is no longer signed in; app.js then shows the login form. */
+/** Which login this is. A request of an earlier one may be refused, and that ends nothing. */
+let login = 0;
+/** Another login is on its way, so the one of now may end before it is here. */
+let isRenewing = false;
+
+/** Announces that the user is no longer signed in; app.jsx then shows the login form. */
 export function endSession(message = "") {
+  login += 1;
   window.dispatchEvent(new CustomEvent("session-end", { detail: message }));
 }
 
-/** The answer to what early.js asked for before this script was here. It is good for one use, by the same login. */
+/** What early.js asked for before this script was here. It is good for one use. */
 function takeEarly(path) {
   const { early } = globalThis;
-  if (early?.path !== path || early.token !== state.token) return undefined;
+  if (early?.path !== path) return undefined;
   delete globalThis.early;
   return early.answer;
 }
 
-/** Calls the API as the signed-in user. An expired login ends the session. */
-export async function api(path, { method = "GET", body } = {}) {
-  const { token } = state;
-  const headers = {};
-  if (body) headers["Content-Type"] = "application/json";
-  if (token) headers.Authorization = `Bearer ${token}`;
-
-  const asked =
-    takeEarly(path) ?? fetch(path, { method, headers, body: body && JSON.stringify(body) });
-  const resp = await asked.catch(() => {
-    throw new Error("無法連線，請檢查網路後再試一次");
-  });
-  if (resp.status === 401 && token && token === state.token) {
-    const expired = "登入已失效，請重新登入";
-    endSession(expired);
-    throw new Error(expired);
-  }
-  if (resp.status === 204) return null;
-  const data = await resp.json().catch(() => null);
-  if (!resp.ok) {
-    const refusal = new Error(errorMessage(data?.detail, resp.status));
-    throw Object.assign(refusal, { status: resp.status });
-  }
-  return data;
-}
-
 /** The server explains a refusal in words; a list means a field failed validation. */
-function errorMessage(detail, status) {
+async function refusal(answer) {
+  const { detail } = (await answer.json().catch(() => null)) ?? {};
   if (typeof detail === "string") return detail;
-  return Array.isArray(detail) ? "請檢查輸入的內容" : `請求失敗（${status}）`;
+  return Array.isArray(detail) ? "請檢查輸入的內容" : `請求失敗（${answer.status}）`;
 }
 
-const TOAST_MS = 6000;
-let toastTimer;
-
-/**
- * Shows a message where the user is looking. What was asked from `within` an open dialog is
- * answered in that dialog, and a login in its form: there the message stays until the next try.
- * Everything else floats over the page, and leaves by itself.
- */
-export function setError(message, within) {
-  const toast = document.getElementById("toast");
-  const slot =
-    within?.closest("dialog[open]")?.querySelector("[data-error]") ??
-    document.querySelector("#app [data-error]") ??
-    toast;
-  slot.textContent = message;
-  if (slot !== toast) return;
-  clearTimeout(toastTimer);
-  if (message) toastTimer = setTimeout(() => toast.replaceChildren(), TOAST_MS);
-}
-
-/**
- * Run a button's request, ignoring further clicks until it settles. What fails after the user
- * signed out is told to nobody: the login form is on screen then.
- */
-export async function submitOnce(button, request) {
-  if (button.disabled) return;
-  const { user } = state;
-  button.disabled = true;
-  setError("", button);
+/** The server's answer. Whatever is not one worth reading is thrown, in words for the user. */
+export async function send(path, { method = "GET", body, headers } = {}) {
+  const sentIn = login;
+  const renews = path === "/auth/login" || path === "/me/password";
+  if (renews) isRenewing = true;
+  const asked =
+    takeEarly(path) ??
+    fetch(path, {
+      method,
+      headers: body ? { "Content-Type": "application/json", ...headers } : headers,
+      body: body && JSON.stringify(body),
+    });
+  let answer;
   try {
-    await request();
-  } catch (err) {
-    if (state.user === user) setError(err.message, button);
+    answer = await asked;
+  } catch {
+    throw new Error("無法連線，請檢查網路後再試一次");
   } finally {
-    button.disabled = false;
+    if (renews) {
+      isRenewing = false;
+      if (answer?.ok) login += 1;
+    }
   }
+  if (answer.ok || answer.status === 304) return answer;
+  const message = await refusal(answer);
+  // A wrong password is a 401 as well, but nobody is signed in yet to be signed out.
+  const isOurs = path !== "/auth/login" && sentIn === login && !isRenewing;
+  if (answer.status === 401 && isOurs) endSession("登入已失效，請重新登入");
+  throw new Error(message);
+}
+
+export async function api(path, options) {
+  const answer = await send(path, options);
+  return answer.status === 204 ? null : answer.json();
 }

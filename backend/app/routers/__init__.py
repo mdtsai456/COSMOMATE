@@ -11,6 +11,7 @@ from app.routers import (  # noqa: E402, F401  They add themselves to `routes` a
     cases,
     moods,
     notifications,
+    push,
     tasks,
     watch,
 )

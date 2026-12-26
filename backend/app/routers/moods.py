@@ -5,7 +5,7 @@ from datetime import date, timedelta
 
 from app import taiwan
 from app.access import require_case, require_role
-from app.cases import mood_json, moods_json, record_change
+from app.cases import mood_json, moods_json
 from app.routers import routes
 from app.schemas import MoodUpsertRequest
 from app.web import HTTPError, Request
@@ -48,6 +48,5 @@ def upsert_mood(request: Request, case_id: int) -> str:
         """,
         (case_id, user["user_id"], entry_date.isoformat(), body.mood, body.note),
     )
-    record_change(conn, case_id)
     conn.commit()
     return mood_json(conn, case_id, entry_date.isoformat())

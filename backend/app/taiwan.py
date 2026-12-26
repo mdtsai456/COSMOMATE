@@ -7,8 +7,12 @@ TAIWAN_TIME = timezone(timedelta(hours=8))
 DUE_TIME = time(18)
 
 
+def now() -> datetime:
+    return datetime.now(TAIWAN_TIME)
+
+
 def today() -> date:
-    return datetime.now(TAIWAN_TIME).date()
+    return now().date()
 
 
 def as_deadline(when: datetime) -> str:

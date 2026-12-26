@@ -1,78 +1,70 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { buildReport } from "../frontend/js/report.js";
+import { buildReport, moodTrend } from "../frontend/js/report.js";
 
 const today = "2026-12-20";
 const mood = (entry_date, mood) => ({ entry_date, mood });
+/** One mood a day, the last of them today. */
+const moodsUntilToday = (...names) =>
+  names.map((name, i) => mood(`2026-12-${String(21 - names.length + i).padStart(2, "0")}`, name));
 const task = (deadline, is_done) => ({ deadline, is_done });
 const report = ({ moods = [], tasks = [], days = 7 }) => buildReport({ moods, tasks, days, today });
 
 test("nothing recorded gives no numbers instead of zeros", () => {
-  const r = report({});
-  assert.equal(r.hasMoods, false);
-  for (const name of ["avg7", "ewmaLast", "trend", "negRatio", "recovery", "volIndex", "taskRate"]) {
-    assert.equal(r[name], null, name);
-  }
-});
-
-test("the average covers the last seven days and compares with the seven before", () => {
-  const r = report({
-    days: 30,
-    moods: [mood("2026-12-20", "happy"), mood("2026-12-14", "okay"), mood("2026-12-13", "sad")],
+  const { rate, rateChange, trend, lowChange, notable } = report({});
+  assert.deepEqual({ rate, rateChange, trend, lowChange, notable }, {
+    rate: null, rateChange: null, trend: null, lowChange: null, notable: [],
   });
-  assert.equal(r.avg7, 1);
-  assert.equal(r.avg7Delta, 2);
 });
 
-test("the trend follows the whole period, not its last day", () => {
-  const improving = ["angry", "sad", "okay", "calm", "happy", "happy", "okay"];
-  const r = report({ moods: improving.map((m, i) => mood(`2026-12-${14 + i}`, m)) });
-  assert.ok(r.trend > 0);
+test("the moods of the period are compared with those of as many days before", () => {
+  const week = (name) => Array(7).fill(name);
+  assert.equal(moodTrend(moodsUntilToday(...week("calm"), ...week("sad")), 7, today), "down");
+  assert.equal(moodTrend(moodsUntilToday(...week("sad"), ...week("calm")), 7, today), "up");
+  assert.equal(moodTrend(moodsUntilToday(...week("calm"), ...week("calm")), 7, today), "same");
 });
 
-test("one entry is not a trend and has no volatility", () => {
-  const r = report({ moods: [mood(today, "sad")] });
-  assert.equal(r.trend, null);
-  assert.equal(r.volIndex, null);
-  assert.equal(r.negRatio, 1);
+test("a few days are not a trend", () => {
+  assert.equal(moodTrend([mood("2026-12-10", "happy"), mood(today, "angry")], 7, today), null);
 });
 
-test("recovery counts the negative entries followed by a better one", () => {
-  const r = report({
-    moods: [
-      mood("2026-12-17", "sad"),
-      mood("2026-12-18", "angry"),
-      mood("2026-12-19", "calm"),
-      mood("2026-12-20", "sad"),
-    ],
-  });
-  assert.equal(r.recovery, 0.5);
-  assert.equal(r.negRatio, 0.75);
-  assert.equal(r.changes, 3);
+test("low days are counted, and compared once there is enough to compare with", () => {
+  assert.equal(report({ moods: moodsUntilToday("sad", "calm", "angry") }).low, 2);
+  assert.equal(report({ moods: moodsUntilToday("sad", "calm", "angry") }).lowChange, null);
+  const both = moodsUntilToday(...Array(7).fill("calm"), "sad", ...Array(6).fill("calm"));
+  assert.equal(report({ moods: both }).lowChange, 1);
 });
 
 test("a day reads the same whatever period is shown", () => {
   const moods = [mood("2026-11-25", "angry"), mood("2026-12-19", "calm"), mood(today, "happy")];
-  assert.equal(report({ moods, days: 7 }).ewmaLast, report({ moods, days: 30 }).ewmaLast);
+  const last = (days) => report({ moods, days }).series.at(-1).level;
+  assert.equal(last(7), last(30));
 });
 
-test("the shares of the moods add up to one", () => {
-  const r = report({ moods: [mood(today, "happy"), mood("2026-12-19", "sad")] });
-  const shares = Object.fromEntries(r.moodShares.map((m) => [m.id, m.share]));
-  assert.deepEqual(shares, { happy: 0.5, calm: 0, okay: 0, sad: 0.5, angry: 0 });
-});
-
-test("completion counts the tasks due in the period", () => {
+test("completion counts the tasks due in the period, and not what is still to do today", () => {
   const r = report({
-    tasks: [task("2026-12-20", 1), task("2026-12-19", 0), task("2026-12-10", 1), task("2027-01-05", 0)],
+    tasks: [
+      task("2026-12-20 18:00", 1),
+      task("2026-12-20 21:00", 0),
+      task("2026-12-19 18:00", 0),
+      task("2026-12-10 18:00", 1),
+      task("2027-01-05 18:00", 0),
+      task(null, 1),
+    ],
   });
-  assert.equal(r.taskRate, 0.5);
-  assert.equal(r.taskDelta, -0.5);
-  assert.equal(r.dailyTasks.at(-1).pct, 1);
-  assert.equal(r.dailyTasks[0].pct, null);
+  assert.equal(r.rate, 0.5);
+  assert.equal(r.rateChange, -0.5);
 });
 
-test("completion is not known when no task is due in the period", () => {
-  assert.equal(report({ tasks: [task(null, 1), task("2026-10-01 18:00", 1)] }).taskRate, null);
+test("days to ask about are low ones, and those on which nothing got done", () => {
+  const r = report({
+    moods: [mood("2026-12-18", "sad"), mood("2026-12-17", "happy")],
+    tasks: [
+      task("2026-12-19 18:00", 0),
+      task("2026-12-19 19:00", 0),
+      task("2026-12-16 18:00", 0), // A single one says little.
+    ],
+  });
+  assert.deepEqual(r.notable.map((d) => d.key), ["2026-12-19", "2026-12-18"]);
 });

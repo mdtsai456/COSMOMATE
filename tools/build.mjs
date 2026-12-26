@@ -20,11 +20,11 @@ const content = createHash("sha256");
 for (const name of pictures) content.update(name).update(read(`img/${name}`));
 const folder = `img/${content.digest("hex").slice(0, 8)}/`;
 
-/** Leaves out the indents, most of which are of markup within strings, where nothing else would. */
+/** Leaves out the indents of the markup in stage.js, which is within strings, where nothing else would. */
 const unindented = {
   name: "unindented",
   setup({ onLoad }) {
-    onLoad({ filter: /\.js$/ }, ({ path }) => ({
+    onLoad({ filter: /stage\.js$/ }, ({ path }) => ({
       contents: readFileSync(path, "utf8").replace(/\n\s+/g, "\n"),
     }));
   },
@@ -40,6 +40,8 @@ async function bundle(name) {
     format: "iife",
     target: ["chrome111", "safari16.4", "firefox114"],
     external: ["/img/*"],
+    jsx: "automatic",
+    jsxImportSource: "preact",
     plugins: [unindented],
   });
   return outputFiles[0].text.trim();
@@ -52,11 +54,13 @@ const tight = (html) =>
 const parts = {
   styles: await bundle("styles.css"),
   early: await bundle("early.js"),
-  script: await bundle("app.js"),
+  script: await bundle("app.jsx"),
 };
-const page = tight(read("index.html").toString().replace("<!-- stage -->", () => stage()))
-  .replace(/\/\* (\w+) \*\//g, (_slot, name) => parts[name])
-  .replaceAll("/img/", `/${folder}`);
+/** Pictures are named by what they contain wherever they are used. */
+const named = (text) => text.replaceAll("/img/", `/${folder}`);
+
+const page = named(tight(read("index.html").toString().replace("<!-- stage -->", () => stage()))
+  .replace(/\/\* (\w+) \*\//g, (_slot, name) => parts[name]));
 
 rmSync(target, { recursive: true, force: true });
 mkdirSync(new URL(folder, target), { recursive: true });
@@ -66,7 +70,8 @@ const data = Buffer.from(page);
 const packed = brotliCompressSync(data, {
   params: { [constants.BROTLI_PARAM_QUALITY]: 11, [constants.BROTLI_PARAM_SIZE_HINT]: data.length },
 });
-writeFileSync(new URL("sw.js", target), await bundle("sw.js"));
+writeFileSync(new URL("sw.js", target), named(await bundle("sw.js")));
+writeFileSync(new URL("manifest.webmanifest", target), named(read("manifest.webmanifest").toString()));
 writeFileSync(new URL("index.html", target), data);
 writeFileSync(new URL("index.html.br", target), packed);
 writeFileSync(new URL("index.html.gz", target), gzipSync(data, { level: 9 }));

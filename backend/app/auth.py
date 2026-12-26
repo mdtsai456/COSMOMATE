@@ -17,6 +17,8 @@ import bcrypt
 from app.web import HTTPError, Request
 
 LOGIN_SECONDS = 30 * 24 * 3600
+# Holds the token where the page's own script cannot read it.
+COOKIE = "session"
 # Without a configured secret, logins last until the server restarts.
 JWT_SECRET = os.environ.get("JWT_SECRET", "").encode() or os.urandom(32)
 
@@ -30,6 +32,13 @@ def verify_password(password: str, password_hash: str) -> bool:
         return bcrypt.checkpw(password.encode(), password_hash.encode())
     except ValueError:
         return False
+
+
+def hash_new_password(password: str) -> str:
+    """Refuses what is too easily guessed, and what bcrypt would only read a part of."""
+    if len(password) < 8 or len(password.encode()) > 72:
+        raise HTTPError(422, "密碼至少 8 個字元，最多 72 個位元組")
+    return hash_password(password)
 
 
 def _mark(password_hash: str) -> str:
@@ -76,13 +85,21 @@ def _read_token(token: str) -> tuple[int, str]:
     return int(payload["sub"]), payload["password"]
 
 
+def login_cookie(request: Request, token: str) -> dict[str, str]:
+    """The header that keeps a login in the browser, or ends it when there is no token."""
+    secure = "; Secure" if request.headers.get("x-forwarded-proto") == "https" else ""
+    lasts = LOGIN_SECONDS if token else 0
+    kept = f"{COOKIE}={token}; Path=/; Max-Age={lasts}; HttpOnly; SameSite=Strict{secure}"
+    return {"set-cookie": kept}
+
+
 def current_user(request: Request, conn: sqlite3.Connection) -> dict[str, Any]:
-    scheme, _, token = request.headers.get("authorization", "").partition(" ")
-    if scheme.lower() != "bearer" or not token:
-        raise HTTPError(401, "Not authenticated", {"www-authenticate": "Bearer"})
+    token = request.cookie(COOKIE)
+    if not token:
+        raise HTTPError(401, "請先登入")
     expired = HTTPError(401, "登入已失效，請重新登入")
     try:
-        user_id, password = _read_token(token.strip())
+        user_id, password = _read_token(token)
     except (ValueError, KeyError, TypeError, binascii.Error):
         raise expired from None
 

@@ -78,12 +78,15 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generator[TestCli
 
 def login(client: TestClient, username: str, password: str = "password123") -> str:
     resp = client.post("/auth/login", json={"username": username, "password": password})
-    assert resp.status_code == 200, resp.text
-    return resp.json()["access_token"]
+    assert resp.status_code == 204, resp.text
+    token = resp.cookies["session"]
+    # Each request says whose it is. What is kept would be sent with those of others, too.
+    client.cookies.clear()
+    return token
 
 
 def auth_header(token: str) -> dict[str, str]:
-    return {"Authorization": f"Bearer {token}"}
+    return {"Cookie": f"session={token}"}
 
 
 def primary_case_id(client: TestClient, token: str) -> int:

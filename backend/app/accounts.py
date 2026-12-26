@@ -1,6 +1,6 @@
-"""Manages accounts from the server's command line. There is no page for it.
+"""Manages accounts from the server's command line. An Admin's can be managed nowhere else.
 
-    python -m app.accounts add student010 Student "學生 J"
+    python -m app.accounts add admin002 Admin "管理者 B"
     python -m app.accounts password student010
     python -m app.accounts disable student010
     python -m app.accounts enable student010
@@ -9,25 +9,26 @@
 from __future__ import annotations
 
 import argparse
-import sqlite3
 from contextlib import closing
 from getpass import getpass
 
-from app.auth import hash_password
+from app.auth import hash_new_password
 from app.db import get_connection, init_db
 from app.schemas import ROLES
-
-SHORTEST_PASSWORD = 8
+from app.users import add_user, change_user
+from app.web import HTTPError
 
 
 def ask_password() -> str:
-    """Typed rather than given as an argument, so it stays out of the shell's history."""
+    """The new password's hash. It is typed, not an argument, so it stays out of the shell's history."""
     password = getpass("新密碼：")
-    if len(password) < SHORTEST_PASSWORD or len(password.encode()) > 72:
-        raise SystemExit(f"密碼至少 {SHORTEST_PASSWORD} 個字元，最多 72 個位元組")
+    try:
+        hashed = hash_new_password(password)
+    except HTTPError as refused:
+        raise SystemExit(refused.detail) from None
     if getpass("再輸入一次：") != password:
         raise SystemExit("兩次輸入的密碼不同")
-    return password
+    return hashed
 
 
 def main(arguments: list[str] | None = None) -> None:
@@ -42,28 +43,18 @@ def main(arguments: list[str] | None = None) -> None:
     init_db()
     with closing(get_connection()) as conn:
         if asked.command == "add":
-            try:
-                conn.execute(
-                    """
-                    INSERT INTO users (username, role, display_name, password_hash)
-                    VALUES (?, ?, ?, ?)
-                    """,
-                    (asked.username, asked.role, asked.display_name, hash_password(ask_password())),
-                )
-            except sqlite3.IntegrityError:
-                raise SystemExit(f"帳號 {asked.username} 已經存在") from None
+            if not add_user(conn, asked.username, asked.display_name, asked.role, ask_password()):
+                raise SystemExit(f"帳號 {asked.username} 已經存在")
         else:
-            change, value = (
-                ("password_hash", hash_password(ask_password()))
-                if asked.command == "password"
-                else ("is_active", asked.command == "enable")
-            )
-            changed = conn.execute(
-                f"UPDATE users SET {change} = ?, updated_at = CURRENT_TIMESTAMP WHERE username = ?",
-                (value, asked.username),
-            )
-            if changed.rowcount == 0:
+            found = conn.execute(
+                "SELECT user_id FROM users WHERE username = ?", (asked.username,)
+            ).fetchone()
+            if found is None:
                 raise SystemExit(f"找不到帳號 {asked.username}")
+            if asked.command == "password":
+                change_user(conn, found["user_id"], password_hash=ask_password())
+            else:
+                change_user(conn, found["user_id"], is_active=asked.command == "enable")
         conn.commit()
     print("完成")
 
