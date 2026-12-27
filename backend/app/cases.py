@@ -42,7 +42,7 @@ _AT_A_GLANCE = json_object(
     )""",
 )
 _MOOD = json_columns("m", "journal_id", "case_id", "entry_date", "mood", "note")
-_THEIRS = "(student_id = :id OR parent_id = :id OR expert_id = :id)"
+THEIRS = "(student_id = :id OR parent_id = :id OR expert_id = :id)"
 
 
 def all_cases_json(conn: sqlite3.Connection) -> str:
@@ -70,7 +70,7 @@ def cases_json(conn: sqlite3.Connection, member_id: int, case_id: int | None = N
             f"""
             WITH mine AS (
                 SELECT case_id FROM cases
-                WHERE {_THEIRS} AND (:case_id IS NULL OR case_id = :case_id)
+                WHERE {THEIRS} AND (:case_id IS NULL OR case_id = :case_id)
             ), g AS (
                 SELECT ta.case_id,
                        SUM(t.completed_at IS NULL AND t.deadline >= :overdue_after AND t.deadline < :now)

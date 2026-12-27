@@ -3,7 +3,7 @@ import { api } from "../js/api.js";
 import { caseTitle, change, closer, openOverlay, ROLE_NAMES, say, state } from "../js/store.js";
 import { NewPassword } from "./Account.jsx";
 import { Dialog, Form } from "./Dialog.jsx";
-import { ErrorText, Icon, LongList, useRequest } from "./parts.jsx";
+import { Icon, LongList, Segments, Setting, useRequest, ViewHead } from "./parts.jsx";
 
 /** The roles an account can be given here. An Admin is made on the server itself. */
 const GIVEN = ["Student", "Parent", "Expert"];
@@ -69,22 +69,15 @@ function EditAccount({ userId }) {
         </label>
         <NewPassword label="重設密碼（不改就留空）" required={false} />
       </Form>
-      <section class="setting">
-        <div>
-          <h3>可以登入</h3>
-          <p class="note">{user.is_active ? "停用後會立刻登出，紀錄都會保留。" : "已停用，目前無法登入。"}</p>
-          <ErrorText>{error}</ErrorText>
-        </div>
-        <button type="button" role="switch" class="switch" aria-checked={Boolean(user.is_active)}
-          aria-label="可以登入" aria-disabled={busy} onClick={toggle} />
-      </section>
+      <Setting title="可以登入" isOn={Boolean(user.is_active)} error={error} busy={busy} onToggle={toggle}
+        about={user.is_active ? "停用後會立刻登出，紀錄都會保留。" : "已停用，目前無法登入。"} />
     </Dialog>
   );
 }
 
 function Account({ user }) {
   const isAdmin = user.role === "Admin";
-  const open = () => openOverlay((key) => <EditAccount key={key} userId={user.user_id} />);
+  const open = () => openOverlay(() => <EditAccount userId={user.user_id} />);
   return (
     <li class={user.is_active ? undefined : "is-off"}>
       <button type="button" disabled={isAdmin} onClick={open}>
@@ -139,7 +132,7 @@ function HandOver({ caseId }) {
 function Case({ item: c }) {
   return (
     <li>
-      <button type="button" onClick={() => openOverlay((key) => <HandOver key={key} caseId={c.case_id} />)}>
+      <button type="button" onClick={() => openOverlay(() => <HandOver caseId={c.case_id} />)}>
         <strong>{caseTitle(c)}</strong>
         <span>學生 {c.student_name}</span>
         <span>家長 {c.parent_name}</span>
@@ -162,24 +155,15 @@ export function AdminView() {
   );
   return (
     <section class="admin">
-      <header class="section-head">
-        <div>
-          <h1>帳號</h1>
-          <p>共 {users.length} 個帳號、{cases.length} 個 Case</p>
-        </div>
-        <button type="button" class="btn" onClick={() => openOverlay((key) => <NewAccount key={key} />)}>
+      <ViewHead title="帳號" about={`共 ${users.length} 個帳號、${cases.length} 個 Case`}>
+        <button type="button" class="btn" onClick={() => openOverlay(() => <NewAccount />)}>
           <Icon name="plus" />
           新增帳號
         </button>
-      </header>
+      </ViewHead>
       <div class="admin-filter">
-        <div class="segments" role="group" aria-label="角色">
-          {["", ...GIVEN].map((name) => (
-            <button key={name} type="button" aria-pressed={role === name} onClick={() => setRole(name)}>
-              {ROLE_NAMES[name] ?? "全部"}
-            </button>
-          ))}
-        </div>
+        <Segments label="角色" options={[["", "全部"], ...GIVEN.map((name) => [name, ROLE_NAMES[name]])]}
+          chosen={role} onChoose={setRole} />
         <input type="search" class="search" placeholder="找姓名或帳號" aria-label="找姓名或帳號" value={search}
           onInput={(e) => setSearch(e.currentTarget.value)} />
       </div>

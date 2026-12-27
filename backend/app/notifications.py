@@ -125,29 +125,26 @@ def remind_of_due_tasks(conn: sqlite3.Connection, now: datetime) -> int:
 def hand_on_due_news(conn: sqlite3.Connection, going: list[int]) -> None:
     """Before tasks are deleted or get another deadline: a reminder is not about them any more.
     Another task still open at that time takes it over, or else it goes."""
-    told = conn.execute(
+    ids = {"going": json.dumps(going)}
+    conn.execute(
         """
-        SELECT n.notification_id, (
+        UPDATE notifications SET task_id = COALESCE((
             SELECT MIN(s.task_id) FROM tasks s JOIN task_assignments ta USING (assignment_id)
-            WHERE ta.case_id = n.case_id AND s.deadline = t.deadline
-              AND s.completed_at IS NULL
+            WHERE ta.case_id = notifications.case_id AND s.completed_at IS NULL
+              AND s.deadline = (SELECT deadline FROM tasks t WHERE t.task_id = notifications.task_id)
               AND s.task_id NOT IN (SELECT value FROM json_each(:going))
-        ) AS heir
-        FROM notifications n JOIN tasks t ON t.task_id = n.task_id
-        WHERE n.type = 'task_due' AND t.task_id IN (SELECT value FROM json_each(:going))
+        ), task_id)
+        WHERE type = 'task_due' AND task_id IN (SELECT value FROM json_each(:going))
         """,
-        {"going": json.dumps(going)},
-    ).fetchall()
-    for row in told:
-        if row["heir"] is None:
-            conn.execute(
-                "DELETE FROM notifications WHERE notification_id = ?", (row["notification_id"],)
-            )
-        else:
-            conn.execute(
-                "UPDATE notifications SET task_id = ? WHERE notification_id = ?",
-                (row["heir"], row["notification_id"]),
-            )
+        ids,
+    )
+    conn.execute(
+        """
+        DELETE FROM notifications
+        WHERE type = 'task_due' AND task_id IN (SELECT value FROM json_each(:going))
+        """,
+        ids,
+    )
 
 
 def remind_again(conn: sqlite3.Connection, case_id: int, deadline: str | None) -> None:

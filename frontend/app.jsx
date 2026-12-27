@@ -2,13 +2,13 @@
 
 import { render } from "preact";
 import { startIntro, renderLogin } from "./js/login.js";
+import { SIGNED_IN_KEY } from "./js/kept.js";
 import { keepOn } from "./js/push.js";
 import { drafts, forget, open, say, state, sync, whenChanged } from "./js/store.js";
 import { App } from "./ui/App.jsx";
 import { openNews } from "./ui/News.jsx";
 
 const POLL_MS = 8000;
-const SIGNED_IN_KEY = "pcp_signed_in";
 const root = document.getElementById("app");
 
 /** Each page has its own background, set by a class on the body. */

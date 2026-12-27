@@ -43,7 +43,7 @@ function FinishButton({ task }) {
     // In another list by now, it is another button, and the keyboard goes along.
     if (document.activeElement === document.body) document.getElementById(id)?.focus();
     const level = await finished;
-    if (level) openOverlay((key) => <LevelUp key={key} level={level} />);
+    if (level) openOverlay(() => <LevelUp level={level} />);
   };
   return (
     <button
@@ -101,7 +101,7 @@ export function TaskRow({ task }) {
 /* ---- All there is to know of one task ---- */
 
 export const openTask = (taskId) =>
-  openOverlay((key) => <TaskDialog key={key} taskId={taskId} />, state.session.case_id);
+  openOverlay(() => <TaskDialog taskId={taskId} />, state.session.case_id);
 
 function Comment({ comment, onReply, children }) {
   return (

@@ -3,7 +3,7 @@ import { api, endSession } from "../js/api.js";
 import { keepOn, pushState, turnOff, turnOn } from "../js/push.js";
 import { change, closer, me, openOverlay, ROLE_NAMES, say } from "../js/store.js";
 import { Dialog, Form } from "./Dialog.jsx";
-import { ErrorText, useRequest } from "./parts.jsx";
+import { ErrorText, Setting, useRequest } from "./parts.jsx";
 
 const REMINDERS = {
   on: "有新任務、新留言，或任務快到期時，這台裝置會收到提醒。",
@@ -25,17 +25,8 @@ function Reminders() {
     await look();
   };
   return (
-    <section class="setting">
-      <div>
-        <h3>這台裝置的提醒</h3>
-        <p class="note">{REMINDERS[now]}</p>
-        <ErrorText>{error}</ErrorText>
-      </div>
-      {(now === "on" || now === "off") && (
-        <button type="button" role="switch" class="switch" aria-checked={now === "on"}
-          aria-label="這台裝置的提醒" aria-disabled={busy} onClick={toggle} />
-      )}
-    </section>
+    <Setting title="這台裝置的提醒" about={REMINDERS[now]} error={error} isOn={now === "on"} busy={busy}
+      onToggle={(now === "on" || now === "off") && toggle} />
   );
 }
 
@@ -93,7 +84,7 @@ export function AccountDialog() {
       {role !== "Admin" && <Reminders />}
       <ErrorText>{error}</ErrorText>
       <div class="account-actions">
-        <button type="button" class="btn btn--quiet" onClick={() => openOverlay((key) => <PasswordDialog key={key} />)}>
+        <button type="button" class="btn btn--quiet" onClick={() => openOverlay(() => <PasswordDialog />)}>
           更改密碼
         </button>
         <button type="button" class="btn btn--quiet is-danger" aria-disabled={busy} onClick={() => run(signOut)}>

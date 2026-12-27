@@ -64,44 +64,67 @@ S001_MOOD_DAYS: list[tuple[str, str] | None] = [
 ]
 
 
+# Title, content, day it is due, whether it repeats, and when it was made and done, in UTC.
+type Item = tuple[str, str, date, bool, str, str | None]
+
+
 def _insert_assignment(
-    conn: sqlite3.Connection,
-    case_id: int,
-    assigned_by: int,
-    created_at: str,
-    items: list[tuple[str, str | None, str | None, int, str | None, str]],
+    conn: sqlite3.Connection, case_id: int, assigned_by: int, created_at: str, items: list[Item]
 ) -> list[int]:
-    cur = conn.execute(
-        """
-        INSERT INTO task_assignments (case_id, assigned_by, created_at)
-        VALUES (?, ?, ?)
-        """,
+    assignment_id = conn.execute(
+        "INSERT INTO task_assignments (case_id, assigned_by, created_at) VALUES (?, ?, ?)",
         (case_id, assigned_by, created_at),
-    )
-    assignment_id = int(cur.lastrowid)
-    task_ids: list[int] = []
-    for title, content, deadline, is_periodic, completed_at, task_created in items:
-        inserted = conn.execute(
+    ).lastrowid
+    return [
+        conn.execute(
             """
             INSERT INTO tasks (
                 assignment_id, title, content, deadline, is_periodic,
-                completed_at, created_at, updated_at
+                created_at, completed_at, updated_at
             )
             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
-                assignment_id,
-                title,
-                content,
-                deadline,
-                is_periodic,
-                completed_at,
-                task_created,
-                completed_at or task_created,
+                assignment_id, title, content, f"{day} 18:00", is_periodic,
+                f"{day} {made}", done and f"{day} {done}", f"{day} {done or made}",
             ),
-        )
-        task_ids.append(int(inserted.lastrowid))
-    return task_ids
+        ).lastrowid
+        for title, content, day, is_periodic, made, done in items
+    ]
+
+
+def _comment(
+    conn: sqlite3.Connection, task_id: int, parent: int | None, author: int, content: str, at: str
+) -> int:
+    return conn.execute(
+        """
+        INSERT INTO task_comments (task_id, parent_comment_id, author_id, content, created_at)
+        VALUES (?, ?, ?, ?, ?)
+        """,
+        (task_id, parent, author, content, at),
+    ).lastrowid
+
+
+# Pairs of one expert task and one parent task.
+DAILY = [
+    (("寫下三件小事", "把今天發生的三件小事寫下來，不一定要正面。"),
+     ("準時上床", "22:30 前上床，手機放到客廳。")),
+    (("短散步 15 分鐘", "出門走一圈，回來在札記寫一句話。"),
+     ("整理書包", "睡前把明天要用的東西放進書包。")),
+    (("情緒辨識練習", "選一個情緒詞，寫下為什麼會有這種感覺。"),
+     ("一起吃晚餐", "晚餐時不滑手機，講一件今天的事。")),
+]
+
+
+def _done_that_day(number: int, days_ago: int) -> tuple[bool, bool]:
+    """Whether the expert's and the parent's task of a day were done: ever fewer of late."""
+    if days_ago >= 14:
+        return True, True
+    if days_ago >= 7:
+        return True, number % 3 != 0
+    if days_ago >= 3:
+        return number % 2 == 0, number % 2 == 1
+    return days_ago == 0, False
 
 
 def _seed_timeline(
@@ -110,132 +133,44 @@ def _seed_timeline(
     """Fill the first demo case with 30 days of moods, tasks and comments."""
     today = taiwan.today()
     start = today - timedelta(days=len(S001_MOOD_DAYS) - 1)
-
-    for offset, entry in enumerate(S001_MOOD_DAYS):
-        if entry is None:
-            continue
-        mood, note = entry
-        entry_date = (start + timedelta(days=offset)).isoformat()
-        stamped = f"{entry_date} 21:10:00"
-        conn.execute(
-            """
-            INSERT INTO mood_journals (
-                case_id, student_id, entry_date, mood, note, created_at, updated_at
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            """,
-            (case_id, student_id, entry_date, mood, note, stamped, stamped),
-        )
-
-    expert_items: list[tuple[str, str | None, str | None, int, str | None, str]] = []
-    parent_items: list[tuple[str, str | None, str | None, int, str | None, str]] = []
-
-    # Pairs of one expert task and one parent task.
-    daily_catalog = [
-        ("寫下三件小事", "把今天發生的三件小事寫下來，不一定要正面。"),
-        ("準時上床", "22:30 前上床，手機放到客廳。"),
-        ("短散步 15 分鐘", "出門走一圈，回來在札記寫一句話。"),
-        ("整理書包", "睡前把明天要用的東西放進書包。"),
-        ("情緒辨識練習", "選一個情緒詞，寫下為什麼會有這種感覺。"),
-        ("一起吃晚餐", "晚餐時不滑手機，講一件今天的事。"),
+    expert_items: list[Item] = [
+        ("穩定作息練習", "連續一週把起床、吃飯、睡覺時間寫下來。", start, False, "08:00:00", "09:15:00")
     ]
-
-    def stamp(day: date, hour: str) -> str:
-        return f"{day.isoformat()} {hour}"
-
-    for offset in range(len(S001_MOOD_DAYS)):
-        day = start + timedelta(days=offset)
-        days_ago = (today - day).days
-        pair = (offset % 3) * 2
-        expert_spec = daily_catalog[pair]
-        parent_spec = daily_catalog[pair + 1]
-        if days_ago >= 14:
-            expert_done, parent_done = True, True
-        elif days_ago >= 7:
-            expert_done, parent_done = True, offset % 3 != 0
-        elif days_ago >= 3:
-            expert_done, parent_done = offset % 2 == 0, offset % 2 == 1
-        else:
-            expert_done, parent_done = False, False
-        if days_ago == 0:
-            expert_done, parent_done = True, False
-        for spec, done, bucket in (
-            (expert_spec, expert_done, expert_items),
-            (parent_spec, parent_done, parent_items),
-        ):
-            title, content = spec
-            bucket.append(
-                (
-                    title,
-                    content,
-                    stamp(day, "18:00"),
-                    0,
-                    stamp(day, "09:40:00") if done else None,  # UTC, 17:40 in Taiwan
-                    stamp(day, "09:00:00"),
+    parent_items: list[Item] = []
+    for number, entry in enumerate(S001_MOOD_DAYS):
+        day = start + timedelta(days=number)
+        if entry:
+            conn.execute(
+                """
+                INSERT INTO mood_journals (
+                    case_id, student_id, entry_date, mood, note, created_at, updated_at
                 )
+                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)
+                """,
+                (case_id, student_id, day.isoformat(), *entry, f"{day} 21:10:00"),
             )
+        done = _done_that_day(number, (today - day).days)
+        for items, task, is_done in zip((expert_items, parent_items), DAILY[number % 3], done):
+            items.append((*task, day, False, "09:00:00", "09:40:00" if is_done else None))
 
     plan_start = today - timedelta(days=27)
     every_other_day = [(plan_start + timedelta(days=n)).isoweekday() for n in (0, 2, 4)]
-    breath_dates = expand_recurring_dates(plan_start, every_other_day, 4)
-    total_breath = len(breath_dates)
-    for index, day in enumerate(breath_dates, start=1):
-        days_ago = (today - day).days
-        done = days_ago >= 2
-        expert_items.append(
-            (
-                "正念呼吸",
-                f"每次 10分鐘（第 {index}/{total_breath} 次）",
-                stamp(day, "18:00"),
-                1,
-                stamp(day, "09:25:00") if done else None,  # UTC, 17:25 in Taiwan
-                stamp(day, "08:30:00"),
-            )
-        )
+    sessions = expand_recurring_dates(plan_start, every_other_day, 4)
+    for number, day in enumerate(sessions, start=1):
+        content = f"每次 10分鐘（第 {number}/{len(sessions)} 次）"
+        done = "09:25:00" if (today - day).days >= 2 else None
+        expert_items.append(("正念呼吸", content, day, True, "08:30:00", done))
 
-    expert_items.insert(
-        0,
-        (
-            "穩定作息練習",
-            "連續一週把起床、吃飯、睡覺時間寫下來。",
-            stamp(start, "18:00"),
-            0,
-            stamp(start, "09:15:00"),  # UTC, 17:15 in Taiwan
-            stamp(start, "08:00:00"),
-        ),
+    expert_ids = _insert_assignment(conn, case_id, expert_id, f"{start} 08:00:00", expert_items)
+    _insert_assignment(conn, case_id, parent_id, f"{start} 08:20:00", parent_items)
+    said = _comment(
+        conn, expert_ids[-3], None, expert_id,
+        "這次有把情緒寫具體，很好。下次可以再補上當時發生什麼事。",
+        f"{today - timedelta(days=2)} 12:05:00",
     )
-
-    expert_ids = _insert_assignment(
-        conn, case_id, expert_id, stamp(start, "08:00:00"), expert_items
-    )
-    _insert_assignment(conn, case_id, parent_id, stamp(start, "08:20:00"), parent_items)
-
-    comment_task_id = expert_ids[-3]
-    cur = conn.execute(
-        """
-        INSERT INTO task_comments (task_id, parent_comment_id, author_id, content, created_at)
-        VALUES (?, NULL, ?, ?, ?)
-        """,
-        (
-            comment_task_id,
-            expert_id,
-            "這次有把情緒寫具體，很好。下次可以再補上當時發生什麼事。",
-            stamp(today - timedelta(days=2), "12:05:00"),  # UTC, 20:05 in Taiwan
-        ),
-    )
-    parent_comment_id = int(cur.lastrowid)
-    conn.execute(
-        """
-        INSERT INTO task_comments (task_id, parent_comment_id, author_id, content, created_at)
-        VALUES (?, ?, ?, ?, ?)
-        """,
-        (
-            comment_task_id,
-            parent_comment_id,
-            parent_id,
-            "我們晚上有一起看他寫的內容，他比較願意講了。",
-            stamp(today - timedelta(days=1), "13:40:00"),  # UTC, 21:40 in Taiwan
-        ),
+    _comment(
+        conn, expert_ids[-3], said, parent_id, "我們晚上有一起看他寫的內容，他比較願意講了。",
+        f"{today - timedelta(days=1)} 13:40:00",
     )
 
 

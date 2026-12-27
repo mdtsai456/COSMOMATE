@@ -32,13 +32,14 @@ export const fromKey = (key) => {
   return new Date(y, m - 1, d);
 };
 
-/** The `days` days that end with `end`, oldest first. */
-export function daysEnding(end, days) {
-  const last = fromKey(end);
-  return Array.from({ length: days }, (_, i) =>
-    dateKey(new Date(last.getFullYear(), last.getMonth(), last.getDate() - days + 1 + i))
-  );
+/** So many days, oldest first. The first is `skip` days after `key`. */
+function daysFrom(key, days, skip = 0) {
+  const [y, m, d] = key.split("-").map(Number);
+  return Array.from({ length: days }, (_, i) => dateKey(new Date(y, m - 1, d + skip + i)));
 }
+
+/** The `days` days that end with `end`, oldest first. */
+export const daysEnding = (end, days) => daysFrom(end, days, 1 - days);
 
 export function shortDay(key) {
   const [, m, d] = key.split("-").map(Number);
@@ -80,9 +81,5 @@ export const deadlineInputValue = (deadline) => deadline?.replace(" ", "T") ?? "
 export const formatTime = (utc, now) => dueLabel(taiwanClock(fromUtc(utc)), now).text;
 
 /** The days of a plan: each of the weekdays, 1 for Monday, in the weeks that begin with `start`. */
-export function planDays(start, weekdays, weeks) {
-  const first = fromKey(start);
-  return Array.from({ length: weeks * 7 }, (_, i) =>
-    dateKey(new Date(first.getFullYear(), first.getMonth(), first.getDate() + i))
-  ).filter((key) => weekdays.includes(fromKey(key).getDay() || 7));
-}
+export const planDays = (start, weekdays, weeks) =>
+  daysFrom(start, weeks * 7).filter((key) => weekdays.includes(fromKey(key).getDay() || 7));

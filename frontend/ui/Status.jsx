@@ -1,9 +1,9 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { dayLabel, shortDay, todayKey } from "../js/dates.js";
-import { MOODS, moodLabel } from "../js/moods.js";
+import { MOODS, moodLabel, moodScore } from "../js/moods.js";
 import { buildReport } from "../js/report.js";
 import { currentCase, state } from "../js/store.js";
-import { Mood } from "./parts.jsx";
+import { Mood, Segments, ViewHead } from "./parts.jsx";
 import { openDay } from "./Records.jsx";
 
 const percent = (share) => `${Math.round(share * 100)}%`;
@@ -82,7 +82,7 @@ function Chart({ series }) {
         {series.map((d, i) => (
           <g key={d.key}>
             {d.mood && (
-              <circle class="dot" cx={xOf(i)} cy={yOf(MOODS.find((m) => m.id === d.mood.mood).score)} r={i === at ? 6 : 4.5} />
+              <circle class="dot" cx={xOf(i)} cy={yOf(moodScore(d.mood.mood))} r={i === at ? 6 : 4.5} />
             )}
             {d.due > 0 && (
               <>
@@ -181,19 +181,9 @@ export function StatusView() {
   const report = buildReport({ tasks, moods, days, today: todayKey() });
   return (
     <section class="status">
-      <header class="section-head">
-        <div>
-          <h1>{currentCase().student_name}最近的狀態</h1>
-          <p>和再之前的 {days} 天相比</p>
-        </div>
-        <div class="segments" role="group" aria-label="統計區間">
-          {[7, 14, 30].map((n) => (
-            <button key={n} type="button" aria-pressed={n === days} onClick={() => setDays(n)}>
-              {n} 天
-            </button>
-          ))}
-        </div>
-      </header>
+      <ViewHead title={`${currentCase().student_name}最近的狀態`} about={`和再之前的 ${days} 天相比`}>
+        <Segments label="統計區間" options={[7, 14, 30].map((n) => [n, `${n} 天`])} chosen={days} onChoose={setDays} />
+      </ViewHead>
       {report.noted || report.due ? (
         <Report report={report} days={days} />
       ) : (

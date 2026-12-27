@@ -71,4 +71,4 @@ function NewsPanel() {
 }
 
 export const toggleNews = () =>
-  state.overlay ? closeOverlay() : openOverlay((key) => <NewsPanel key={key} />);
+  state.overlay ? closeOverlay() : openOverlay(() => <NewsPanel />);

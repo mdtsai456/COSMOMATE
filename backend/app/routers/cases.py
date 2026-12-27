@@ -3,7 +3,7 @@ from __future__ import annotations
 import sqlite3
 
 from app.access import require_active_user, require_case, require_role
-from app.cases import all_cases_json, cases_json, keep_done_count, moods_json
+from app.cases import THEIRS, all_cases_json, cases_json, keep_done_count, moods_json
 from app.notifications import notifications_json
 from app.routers import routes
 from app.schemas import CaseCreateRequest
@@ -22,12 +22,7 @@ def open_session(request: Request) -> str:
     mine = [
         row["case_id"]
         for row in conn.execute(
-            """
-            SELECT case_id FROM cases
-            WHERE student_id = :id OR parent_id = :id OR expert_id = :id
-            ORDER BY case_id DESC
-            """,
-            {"id": user["user_id"]},
+            f"SELECT case_id FROM cases WHERE {THEIRS} ORDER BY case_id DESC", {"id": user["user_id"]}
         )
     ]
     asked = request.query().get("case", "")

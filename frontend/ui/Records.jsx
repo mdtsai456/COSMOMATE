@@ -3,10 +3,10 @@ import { api } from "../js/api.js";
 import { dateKey, dayLabel, deadlineKey, taiwanTime, todayKey, WEEKDAYS } from "../js/dates.js";
 import { moodLabel } from "../js/moods.js";
 import { finishedOn } from "../js/progress.js";
-import { dayRecords } from "../js/records.js";
+import { dayRecords, emptyDay } from "../js/records.js";
 import { change, closeOverlay, closer, currentCase, isStudent, me, openOverlay, state, taskOf } from "../js/store.js";
 import { Dialog } from "./Dialog.jsx";
-import { ErrorText, Icon, LongList, Mood, useRequest } from "./parts.jsx";
+import { ErrorText, Icon, LongList, Mood, useRequest, ViewHead } from "./parts.jsx";
 import { openTask } from "./Tasks.jsx";
 
 /** How a finished task was off its day, if it was. */
@@ -73,12 +73,10 @@ function Day({ record: { mood, done, missed, open, comments } }) {
   );
 }
 
-const emptyDay = { mood: null, done: [], missed: [], open: [], comments: [] };
-
 export const openDay = (day) =>
-  openOverlay((key) => (
-    <Dialog key={key} title={dayLabel(day)} light>
-      <Day record={dayRecords(state.session).find((record) => record.day === day) ?? emptyDay} />
+  openOverlay(() => (
+    <Dialog title={dayLabel(day)} light>
+      <Day record={dayRecords(state.session).find((record) => record.day === day) ?? emptyDay(day)} />
     </Dialog>
   ), state.session.case_id);
 
@@ -109,7 +107,7 @@ function ClearDialog({ caseId }) {
 
 const openClear = () => {
   const { case_id } = state.session;
-  openOverlay((key) => <ClearDialog key={key} caseId={case_id} />, case_id);
+  openOverlay(() => <ClearDialog caseId={case_id} />, case_id);
 };
 
 export function RecordsView() {
@@ -117,18 +115,15 @@ export function RecordsView() {
   const past = dayRecords(state.session).filter((record) => record.day <= today);
   return (
     <section class="records">
-      <header class="section-head">
-        <div>
-          <h1>每天的紀錄</h1>
-          <p>{isStudent() ? "你的" : `${currentCase().student_name}的`}心情、任務與留言，從最近的一天開始</p>
-        </div>
+      <ViewHead title="每天的紀錄"
+        about={`${isStudent() ? "你的" : `${currentCase().student_name}的`}心情、任務與留言，從最近的一天開始`}>
         {me().role === "Expert" && state.session.tasks.length > 0 && (
           <button type="button" class="btn btn--quiet btn--small is-danger"
             onClick={openClear}>
             清空任務
           </button>
         )}
-      </header>
+      </ViewHead>
       {past.length === 0 && <p class="card empty">還沒有任何紀錄</p>}
       <LongList class="record-days" items={past} size={14} unit="天">
         {(record) => (

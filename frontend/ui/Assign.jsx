@@ -3,7 +3,7 @@ import { api } from "../js/api.js";
 import { dayLabel, deadlineInputValue, dueLabel, hasPassed, planDays, todayKey, WEEKDAYS } from "../js/dates.js";
 import { change, closer, go, say, sendDraft, sending, set, state } from "../js/store.js";
 import { Dialog, Form } from "./Dialog.jsx";
-import { ErrorText, useDraft } from "./parts.jsx";
+import { ErrorText, Segments, useDraft } from "./parts.jsx";
 
 /** Monday first, as a plan counts them. */
 const WEEK = [1, 2, 3, 4, 5, 6, 7];
@@ -126,14 +126,8 @@ export function AssignDialog({ caseId }) {
           內容（選填）
           <textarea {...field("content")} rows="3" maxLength="2000" placeholder="要做什麼、怎麼算完成" />
         </label>
-        <div class="segments" role="group" aria-label="多久一次">
-          <button type="button" aria-pressed={!isPlan} onClick={() => fill({ isPlan: false })}>
-            只做一次
-          </button>
-          <button type="button" aria-pressed={isPlan} onClick={() => fill({ isPlan: true })}>
-            每週重複
-          </button>
-        </div>
+        <Segments label="多久一次" options={[[false, "只做一次"], [true, "每週重複"]]} chosen={isPlan}
+          onChoose={(value) => fill({ isPlan: value })} />
         {isPlan ? (
           <Plan plan={plan} onChange={(part) => fill({ plan: { ...task.plan, ...part } })} />
         ) : (

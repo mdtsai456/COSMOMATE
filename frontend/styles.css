@@ -164,6 +164,11 @@ select {
   cursor: pointer;
 }
 
+button {
+  border: 0;
+  background: none;
+}
+
 :disabled,
 :is(.btn, .switch)[aria-disabled="true"] {
   cursor: not-allowed;
@@ -223,7 +228,6 @@ select {
   gap: 0.4rem;
   min-height: 42px;
   padding: 0 1.25rem;
-  border: 0;
   border-radius: 99px;
   background: var(--primary);
   color: #fff;
@@ -297,9 +301,7 @@ select {
   width: 40px;
   height: 40px;
   padding: 0;
-  border: 0;
   border-radius: 50%;
-  background: none;
   font-size: 1.3rem;
   line-height: 1;
   transition: background 160ms;
@@ -490,7 +492,6 @@ select {
   min-height: 52px;
   margin-top: 4.5vh;
   padding: 0 3.2rem;
-  border: 0;
   border-radius: 99px;
   background: #fff;
   color: var(--night);
@@ -835,9 +836,7 @@ select {
   width: 44px;
   height: 44px;
   padding: 0;
-  border: 0;
   border-radius: 12px;
-  background: none;
   color: var(--muted);
 }
 
@@ -880,7 +879,6 @@ select {
 .shortcuts button {
   min-height: 34px;
   padding: 0 0.85rem;
-  border: 0;
   border-radius: 99px;
   background: var(--tint);
   color: var(--accent);
@@ -955,9 +953,7 @@ select {
 .nav button {
   min-height: 40px;
   padding: 0 1.1rem;
-  border: 0;
   border-radius: 99px;
-  background: none;
   color: var(--muted);
   white-space: nowrap;
   transition: background 160ms, color 160ms;
@@ -1003,9 +999,7 @@ select {
   min-width: 0;
   min-height: 40px;
   padding: 0 0.7rem;
-  border: 0;
   border-radius: 99px;
-  background: none;
   font-weight: 600;
   white-space: nowrap;
   transition: background 160ms;
@@ -1095,8 +1089,6 @@ select {
 .link {
   min-height: 32px;
   padding: 0;
-  border: 0;
-  background: none;
   color: var(--accent);
   font-size: 0.88rem;
   font-weight: 600;
@@ -1114,9 +1106,7 @@ select {
   flex: 1;
   min-height: 36px;
   padding: 0 1rem;
-  border: 0;
   border-radius: 99px;
-  background: none;
   color: var(--muted);
   font-size: 0.92rem;
   white-space: nowrap;
@@ -1135,7 +1125,6 @@ select {
   width: 52px;
   height: 32px;
   padding: 0;
-  border: 0;
   border-radius: 99px;
   background: var(--rim);
   transition: background 200ms;
@@ -1254,7 +1243,6 @@ select {
   width: fit-content;
   margin: 1.1rem 0 0 -0.4rem;
   padding: 0.35rem 1.1rem 0.35rem 0.4rem;
-  border: 0;
   border-radius: 99px;
   background: rgb(255 255 255 / 0.1);
   text-align: left;
@@ -1345,9 +1333,7 @@ select {
   width: 100%;
   min-height: 48px;
   padding: 0 1.1rem;
-  border: 0;
   border-radius: 16px;
-  background: none;
   font-size: 1.05rem;
   font-weight: 600;
   text-align: left;
@@ -1412,8 +1398,6 @@ select {
   gap: 0.95rem;
   min-width: 0;
   padding: 0.9rem 0 0.9rem 1.1rem;
-  border: 0;
-  background: none;
   text-align: left;
 }
 
@@ -1507,7 +1491,6 @@ select {
   min-width: 92px;
   min-height: 44px;
   padding: 0 1rem 0 0.8rem;
-  border: 0;
   border-radius: 99px;
   background: var(--primary);
   color: #fff;
@@ -1582,9 +1565,7 @@ select {
   justify-items: center;
   gap: 0.35rem;
   padding: 0.4rem 0 0.5rem;
-  border: 0;
   border-radius: 14px;
-  background: none;
   color: var(--muted);
   font-size: 0.8rem;
 }
@@ -1615,9 +1596,7 @@ select {
   justify-items: center;
   gap: 0.3rem;
   padding: 0.6rem 0 0.55rem;
-  border: 0;
   border-radius: 16px;
-  background: none;
   color: var(--muted);
   font-size: 0.88rem;
   transition: background 160ms;
@@ -1691,9 +1670,7 @@ select {
   max-width: 100%;
   height: 44px;
   padding: 0 0 5px;
-  border: 0;
   border-radius: 50%;
-  background: none;
   font-size: 0.95rem;
   transition: background 160ms;
 }
@@ -1823,9 +1800,7 @@ select {
   width: 100%;
   min-height: 40px;
   padding: 0.4rem 0.6rem;
-  border: 0;
   border-radius: 12px;
-  background: none;
   text-align: left;
   overflow-wrap: anywhere;
 }
@@ -1885,7 +1860,6 @@ select {
   gap: 1rem 2rem;
   width: 100%;
   padding: 1.1rem 1.35rem;
-  border: 0;
   border-radius: var(--round);
   background: var(--card);
   box-shadow: var(--shadow);
@@ -2095,9 +2069,7 @@ figcaption {
 .chart-days button {
   flex: 1;
   padding: 0;
-  border: 0;
   border-radius: 6px;
-  background: none;
 }
 
 .chart-tip {
@@ -2132,7 +2104,6 @@ figcaption {
   width: 100%;
   height: 100%;
   padding: 0.9rem 1.1rem;
-  border: 0;
   text-align: left;
 }
 
@@ -2238,8 +2209,6 @@ figcaption {
   width: 100%;
   min-height: 56px;
   padding: 0.5rem 1.35rem;
-  border: 0;
-  background: none;
   text-align: left;
   opacity: 1;
 }
@@ -2299,9 +2268,7 @@ figcaption {
   gap: 0.05rem;
   width: 100%;
   padding: 0.65rem 0.6rem 0.65rem 1.5rem;
-  border: 0;
   border-radius: 14px;
-  background: none;
   text-align: left;
   overflow-wrap: anywhere;
 }
@@ -2454,7 +2421,6 @@ figcaption {
   max-width: 13%;
   aspect-ratio: 1;
   padding: 0;
-  border: 0;
   border-radius: 50%;
   background: var(--wash);
   transition: background 160ms;
