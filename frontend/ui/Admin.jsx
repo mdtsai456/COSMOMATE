@@ -76,7 +76,7 @@ function EditAccount({ userId }) {
           <ErrorText>{error}</ErrorText>
         </div>
         <button type="button" role="switch" class="switch" aria-checked={Boolean(user.is_active)}
-          aria-label="可以登入" disabled={busy} onClick={toggle} />
+          aria-label="可以登入" aria-disabled={busy} onClick={toggle} />
       </section>
     </Dialog>
   );

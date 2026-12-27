@@ -1,4 +1,4 @@
-import { daysEnding, todayKey, WEEKDAYS, fromKey } from "../js/dates.js";
+import { daysEnding, fromKey, taiwanDay, todayKey, WEEKDAYS } from "../js/dates.js";
 import { studentLevel } from "../js/progress.js";
 import { moodTrend } from "../js/report.js";
 import { caseTitle, go, openOverlay, state } from "../js/store.js";
@@ -8,12 +8,14 @@ import { Icon, Mood, Portrait } from "./parts.jsx";
 /** Why a case should be looked at. The longer the list, the sooner. */
 function concerns(c, today) {
   const moods = c.recent_moods;
-  const latest = moods.map((m) => m.entry_date).sort().at(-1);
+  // Before a case began nobody could write in it, so a new one is not quiet yet.
+  const latest = moods.map((m) => m.entry_date).sort().at(-1) ?? taiwanDay(c.created_at);
+  const isQuietFor = (days) => latest < daysEnding(today, days)[0];
+  const quiet = isQuietFor(14) ? "兩週" : isQuietFor(3) && "三天";
   return [
     c.overdue_count > 0 && { kind: "overdue", text: `近七天逾期 ${c.overdue_count} 個`, weight: 2 },
     moodTrend(moods, 7, today) === "down" && { kind: "down", text: "心情比上週低落", weight: 3 },
-    !latest && { kind: "quiet", text: "兩週沒寫心情", weight: 1 },
-    latest < daysEnding(today, 3)[0] && { kind: "quiet", text: "三天沒寫心情", weight: 1 },
+    quiet && { kind: "quiet", text: `${quiet}沒寫心情`, weight: 1 },
     c.unread_comment_count > 0 && { kind: "unread", text: `${c.unread_comment_count} 則新留言`, weight: 1 },
   ].filter(Boolean);
 }
@@ -64,7 +66,8 @@ export function CasesView() {
   const items = state.session.cases
     .map((c) => ({ c, reasons: concerns(c, today) }))
     .sort((a, b) => weigh(b.reasons) - weigh(a.reasons) || b.c.overdue_count - a.c.overdue_count);
-  const needing = items.filter((item) => item.reasons.length).length;
+  // A student may have more than one case.
+  const needing = new Set(items.filter((item) => item.reasons.length).map((item) => item.c.student_id)).size;
   return (
     <section class="cases">
       <header class="section-head">

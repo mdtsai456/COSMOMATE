@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { api } from "../js/api.js";
 import { deadlineInputValue, dueLabel, formatTime } from "../js/dates.js";
 import { isDone } from "../js/progress.js";
 import {
-  change, closeOverlay, closer, currentCase, drafts, finish, isStudent, me, openOverlay, ROLE_NAMES, sendDraft, sending, state,
-  taskOf,
+  change, closeOverlay, closer, currentCase, drafts, editOf, finish, holdEdit, isStudent, me, openOverlay, ROLE_NAMES,
+  sendDraft, sending, state, taskOf,
 } from "../js/store.js";
 import { DeadlineField } from "./Assign.jsx";
 import { Dialog, Form } from "./Dialog.jsx";
@@ -127,7 +127,7 @@ function Comments({ task }) {
   const path = `/tasks/${task.task_id}/comments`;
   const all = state.session.comments.filter((c) => c.task_id === task.task_id);
   /** Each answer is a draft of its own. One that was begun is gone on with. */
-  const about = (id) => (id ? `${path} ${id}` : path);
+  const about = (id) => `/cases/${state.session.case_id}/comments/${task.task_id} ${id ?? ""}`;
   const [answering, setAnswering] = useState(
     () => all.find((c) => drafts.has(about(c.comment_id)))?.comment_id ?? null
   );
@@ -136,6 +136,8 @@ function Comments({ task }) {
   const thread = useRef(null);
   useEffect(() => {
     if (answering) thread.current.querySelector("textarea").focus();
+    // The answer's box is gone, and the keyboard with it.
+    else if (document.activeElement === document.body) thread.current.focus();
   }, [answering]);
   const canWrite = !isStudent();
   const send = async ({ content }) => {
@@ -160,7 +162,7 @@ function Comments({ task }) {
     </Form>
   );
   return (
-    <section class="thread" aria-label="留言" ref={thread}>
+    <section class="thread" aria-label="留言" tabIndex={-1} ref={thread}>
       <h3>留言</h3>
       {all.length === 0 && <p class="note">還沒有留言。</p>}
       <ul>
@@ -182,27 +184,36 @@ function Comments({ task }) {
 }
 
 function EditTask({ task, onDone }) {
-  // Null until it is changed here: one that is changed elsewhere shows as it comes in.
-  const [deadline, setDeadline] = useState(null);
-  const save = async (now) => {
-    const was = { title: task.title, content: task.content ?? "", deadline: deadlineInputValue(task.deadline) };
-    const body = Object.fromEntries(Object.entries(now).filter(([name, value]) => value !== was[name]));
-    if (Object.keys(body).length) {
-      await change(() => api(`/tasks/${task.task_id}`, { method: "PATCH", body }));
-    }
+  const about = editOf(state.session.case_id, task.task_id);
+  useLayoutEffect(() => holdEdit(about), [about]);
+  const was = { title: task.title, content: task.content ?? "", deadline: deadlineInputValue(task.deadline) };
+  // Only what was changed here: what is changed elsewhere shows as it comes in.
+  const [changed, write] = useDraft(about, {});
+  const now = { ...was, ...changed };
+  const fill = (part) =>
+    write(Object.fromEntries(Object.entries({ ...changed, ...part }).filter(([name, value]) => value !== was[name])));
+  const field = (name) => ({ name, value: now[name], onInput: (e) => fill({ [name]: e.currentTarget.value }) });
+  const save = async () => {
+    if (drafts.has(about)) await sendDraft(about, () => api(`/tasks/${task.task_id}`, { method: "PATCH", body: changed }));
+    // What was written on while it was sent stays.
+    if (!drafts.has(about)) onDone();
+  };
+  const callOff = () => {
+    drafts.delete(about);
     onDone();
   };
   return (
-    <Form onSend={save} action="儲存" onCancel={onDone}>
+    <Form onSend={save} action="儲存" onCancel={callOff} disabled={sending.has(about) || isDone(task)}>
       <label>
         標題
-        <input name="title" defaultValue={task.title} required maxLength="200" />
+        <input {...field("title")} required maxLength="200" />
       </label>
       <label>
         內容
-        <textarea name="content" rows="3" maxLength="2000" defaultValue={task.content ?? ""} />
+        <textarea {...field("content")} rows="3" maxLength="2100" />
       </label>
-      <DeadlineField label="截止時間" value={deadline ?? deadlineInputValue(task.deadline)} onChange={setDeadline} />
+      <DeadlineField label="截止時間" value={now.deadline} onChange={(deadline) => fill({ deadline })} />
+      {isDone(task) && <ErrorText>這個任務剛剛完成了，無法再修改。你寫的內容會留到關閉這個視窗為止。</ErrorText>}
     </Form>
   );
 }
@@ -229,11 +240,11 @@ function DeleteTask({ task, onCancel }) {
         <button type="button" class="btn btn--quiet" onClick={onCancel}>
           取消
         </button>
-        <button type="button" class="btn btn--danger" disabled={busy} onClick={remove(`/tasks/${task.task_id}`)}>
+        <button type="button" class="btn btn--danger" aria-disabled={busy} onClick={remove(`/tasks/${task.task_id}`)}>
           {isPlan ? "只刪這一次" : "刪除任務"}
         </button>
         {isPlan && (
-          <button type="button" class="btn btn--danger" disabled={busy}
+          <button type="button" class="btn btn--danger" aria-disabled={busy}
             onClick={remove(`/cases/${state.session.case_id}/assignments/${task.assignment_id}`)}>
             刪除剩下的 {rest} 次
           </button>
@@ -263,16 +274,17 @@ function TaskDialog({ taskId }) {
     );
   }
   const read = () => setDoing("reading");
+  // Each is a dialog of its own, so the keyboard begins at its top.
   if (doing === "editing") {
     return (
-      <Dialog title="編輯任務">
+      <Dialog key="editing" title="編輯任務">
         <EditTask task={task} onDone={read} />
       </Dialog>
     );
   }
   if (doing === "deleting") {
     return (
-      <Dialog title="刪除任務？" kind="dialog--narrow">
+      <Dialog key="deleting" title="刪除任務？" kind="dialog--narrow">
         <DeleteTask task={task} onCancel={read} />
       </Dialog>
     );

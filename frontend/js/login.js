@@ -26,10 +26,12 @@ function openLogin(onLogin) {
     e.preventDefault();
     const form = e.target;
     const button = form.querySelector("[type=submit]");
+    // Not `disabled`, which would take the keyboard away from it.
+    if (button.ariaDisabled) return;
     const error = document.getElementById("login-error");
     error.textContent = "";
     button.textContent = "登入中…";
-    button.disabled = true;
+    button.ariaDisabled = true;
     try {
       const { username, password } = form;
       await api("/auth/login", {
@@ -40,7 +42,7 @@ function openLogin(onLogin) {
     } catch (failure) {
       error.textContent = failure.message;
       button.textContent = "登入";
-      button.disabled = false;
+      button.ariaDisabled = null;
     }
   });
 }

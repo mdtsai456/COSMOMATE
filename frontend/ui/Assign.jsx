@@ -1,6 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
 import { api } from "../js/api.js";
-import { dayLabel, hasPassed, planDays, todayKey, WEEKDAYS } from "../js/dates.js";
+import { dayLabel, deadlineInputValue, dueLabel, hasPassed, planDays, todayKey, WEEKDAYS } from "../js/dates.js";
 import { change, closer, go, say, sendDraft, sending, set, state } from "../js/store.js";
 import { Dialog, Form } from "./Dialog.jsx";
 import { ErrorText, useDraft } from "./parts.jsx";
@@ -10,14 +10,29 @@ const WEEK = [1, 2, 3, 4, 5, 6, 7];
 
 /** When a task is due. One that is over already is most likely a slip, and still may be meant. */
 export function DeadlineField({ label, value, onChange }) {
+  const [today, tomorrow] = planDays(todayKey(), WEEK, 1);
+  const usual = [today, tomorrow].map((day) => `${day} 18:00`).filter((time) => !hasPassed(time));
   return (
-    <label>
-      {label}
-      <input name="deadline" type="datetime-local" value={value} onInput={(e) => onChange(e.currentTarget.value)} />
-      <small class="note is-late" role="status">
-        {value && hasPassed(value) && "這個時間已經過了，任務會直接顯示為逾期。"}
-      </small>
-    </label>
+    <div>
+      <label>
+        {label}
+        <input name="deadline" type="datetime-local" value={value} onInput={(e) => onChange(e.currentTarget.value)} />
+        <small class="note is-late" role="status">
+          {value && hasPassed(value) && "這個時間已經過了，任務會直接顯示為逾期。"}
+        </small>
+      </label>
+      <div class="shortcuts" role="group" aria-label="常用的時間">
+        {usual.map((time) => {
+          const isChosen = value === deadlineInputValue(time);
+          return (
+            <button key={time} type="button" aria-pressed={isChosen}
+              onClick={() => onChange(isChosen ? "" : deadlineInputValue(time))}>
+              {dueLabel(time).text}
+            </button>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 
@@ -59,9 +74,9 @@ function Plan({ plan, onChange }) {
         <input required maxLength="40" placeholder="例如：30 分鐘" {...field("duration")} />
       </label>
       <p class="note" role="status">
-        {days.length
-          ? `共 ${days.length} 次：${dayLabel(days[0])}開始，${dayLabel(days.at(-1))}結束，都在 ${time} 截止。`
-          : "請至少選一天。"}
+        {!weekdays.length && "請至少選一天。"}
+        {days.length > 0 &&
+          `共 ${days.length} 次：${dayLabel(days[0])}開始，${dayLabel(days.at(-1))}結束，都在 ${time} 截止。`}
         {late > 0 && <span class="is-late">其中 {late} 次的時間已經過了，會直接顯示為逾期。</span>}
       </p>
     </div>

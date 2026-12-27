@@ -119,10 +119,10 @@ def send(endpoint: str, key: Key) -> int:
 
 
 class News:
-    """Watches for notifications made since it began, whoever made them, and tells phones of them."""
+    """Watches for notifications that settle from now on, whoever made them, and tells phones of them."""
 
-    def __init__(self, conn: sqlite3.Connection) -> None:
-        self._conn = conn
+    def __init__(self, conn: sqlite3.Connection, settle: int = SETTLE_SECONDS) -> None:
+        self._conn, self._settle = conn, settle
         self._told = self._newest()
         # Where a push did not get through: what was told there before, and how often it was tried.
         self._missed: dict[str, tuple[int, int]] = {}
@@ -131,8 +131,13 @@ class News:
         self._senders = ThreadPoolExecutor(SENDERS, "push")
 
     def _newest(self) -> int:
+        """The latest notification that has settled."""
         return self._conn.execute(
-            "SELECT COALESCE(MAX(notification_id), 0) FROM notifications"
+            """
+            SELECT COALESCE(MAX(notification_id), 0) FROM notifications
+            WHERE created_at <= datetime('now', ?)
+            """,
+            (f"-{self._settle} seconds",),
         ).fetchone()[0]
 
     def look(self) -> None:
@@ -143,10 +148,11 @@ class News:
         while True:
             try:
                 await asyncio.wait_for(self._changed.wait(), LOOK_EVERY_SECONDS)
-                await asyncio.sleep(SETTLE_SECONDS)
+                # Cleared first: what changes while this one settles has yet to settle itself.
+                self._changed.clear()
+                await asyncio.sleep(self._settle)
             except TimeoutError:
                 pass
-            self._changed.clear()
             try:
                 await self.tell()
             except Exception:
@@ -155,7 +161,8 @@ class News:
 
     async def tell(self) -> None:
         conn = self._conn
-        remind_of_due_tasks(conn, taiwan.now())
+        if remind_of_due_tasks(conn, taiwan.now()):
+            self.look()
         conn.commit()
         told, self._told = self._told, self._newest()
         since = {endpoint: before for endpoint, (before, _) in self._missed.items()}
@@ -167,10 +174,10 @@ class News:
                 FROM notifications n
                 JOIN push_subscriptions s ON s.user_id = n.user_id
                 JOIN users u ON u.user_id = n.user_id AND u.is_active = 1
-                WHERE n.notification_id > ? AND n.is_read = 0
+                WHERE n.notification_id > ? AND n.notification_id <= ? AND n.is_read = 0
                 GROUP BY s.endpoint
                 """,
-                (min([told, *since.values()]),),
+                (min([told, *since.values()]), self._told),
             )
             if row["newest"] > since.get(row["endpoint"], told)
         ]

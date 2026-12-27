@@ -189,6 +189,8 @@ def _keep_copy(conn: sqlite3.Connection) -> None:
 
 def migrate(conn: sqlite3.Connection, schema: str) -> None:
     """Brings the database, new or old, to what `schema` says."""
+    if _steps_taken(conn) > len(STEPS):
+        raise RuntimeError("The database is newer than this code. Put back the copy made before it was changed.")
     is_new = conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'users'").fetchone() is None
     if not is_new and _steps_taken(conn) < len(STEPS):
         _keep_copy(conn)

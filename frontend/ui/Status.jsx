@@ -16,7 +16,7 @@ const TREND = {
 
 /** How a number changed, in the unit it is counted in. */
 function Change({ by, unit, isGood, days }) {
-  if (by == null) return <small>前 {days} 天的紀錄不夠比較</small>;
+  if (by == null) return <small>紀錄不夠，還不能比較</small>;
   if (!by) return <small>和前 {days} 天一樣</small>;
   return (
     <small class={isGood ? "is-good" : "is-bad"}>
@@ -120,27 +120,11 @@ function Chart({ series }) {
   );
 }
 
-export function StatusView() {
-  const [days, setDays] = useState(14);
-  const { tasks, moods } = state.session;
-  const report = buildReport({ tasks, moods, days, today: todayKey() });
+function Report({ report, days }) {
   const trend = TREND[report.trend];
   const rateChange = report.rateChange == null ? null : Math.round(report.rateChange * 100);
   return (
-    <section class="status">
-      <header class="section-head">
-        <div>
-          <h1>{currentCase().student_name}最近的狀態</h1>
-          <p>和再之前的 {days} 天相比</p>
-        </div>
-        <div class="segments" role="group" aria-label="統計區間">
-          {[7, 14, 30].map((n) => (
-            <button key={n} type="button" aria-pressed={n === days} onClick={() => setDays(n)}>
-              {n} 天
-            </button>
-          ))}
-        </div>
-      </header>
+    <>
       <div class="card findings">
         <p>
           <span>心情</span>
@@ -162,7 +146,7 @@ export function StatusView() {
         <figcaption>
           <h2 class="card-title">每天的心情與任務</h2>
           <p class="chart-legend">
-            <span class="is-dot">當天的心情</span>
+            <span>當天的心情</span>
             <span class="is-line">心情走向</span>
             <span class="is-bar">完成的任務</span>
           </p>
@@ -187,6 +171,34 @@ export function StatusView() {
           ))}
         </ul>
       </section>
+    </>
+  );
+}
+
+export function StatusView() {
+  const [days, setDays] = useState(14);
+  const { tasks, moods } = state.session;
+  const report = buildReport({ tasks, moods, days, today: todayKey() });
+  return (
+    <section class="status">
+      <header class="section-head">
+        <div>
+          <h1>{currentCase().student_name}最近的狀態</h1>
+          <p>和再之前的 {days} 天相比</p>
+        </div>
+        <div class="segments" role="group" aria-label="統計區間">
+          {[7, 14, 30].map((n) => (
+            <button key={n} type="button" aria-pressed={n === days} onClick={() => setDays(n)}>
+              {n} 天
+            </button>
+          ))}
+        </div>
+      </header>
+      {report.noted || report.due ? (
+        <Report report={report} days={days} />
+      ) : (
+        <p class="card empty">最近 {days} 天沒有心情，也沒有到期的任務</p>
+      )}
     </section>
   );
 }

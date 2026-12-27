@@ -57,10 +57,19 @@ export async function sync() {
     // Asking for the case by its name gets the same answer from now on.
     wanted = session.case_id ?? null;
     known = { path: `/session?case=${wanted ?? ""}`, etag: answer.headers.get("etag") };
+    dropDeadDrafts(session);
   }
+  const before = state.session?.case_id && currentCase();
+  const isTaken = before && !session.cases.some((c) => c.case_id === before.case_id);
   // Drawn even when nothing changed: a deadline may have passed, or midnight.
   const isOfAnother = overlayCase !== null && overlayCase !== session.case_id;
   set(isOfAnother ? { session, overlay: null } : { session });
+  if (isTaken) {
+    say(`${before.student_name}的 Case 已經交給其他專家`);
+    remember("replaceState");
+    // What is still open keeps its step.
+    if (state.overlay) history.replaceState({ ...history.state, overlay: true }, "");
+  }
   return true;
 }
 
@@ -88,8 +97,40 @@ function expect(session) {
   set({ session: { ...state.session, ...session } });
 }
 
-/** What was written and is not saved yet, by what it is about. It outlives the form it is in. */
+/**
+ * What was written and is not saved yet, by what it is about, which begins with "/cases/" and the
+ * case. It outlives the form it is in.
+ */
 export const drafts = new Map();
+
+/** What a change to a task is kept by. */
+export const editOf = (caseId, taskId) => `/cases/${caseId}/edits/${taskId}`;
+
+/** The change to a task that is being written now. */
+let editing = null;
+
+/**
+ * Drops what nobody could go on with or call off: whatever is about a case that is another's by
+ * now, and changes to tasks that are done or deleted. One that is being written stays until its
+ * form is closed.
+ */
+function dropDeadDrafts({ case_id, cases, tasks = [] }) {
+  const mine = new Set(cases.map((c) => String(c.case_id)));
+  const open = new Set(tasks.filter((t) => !isDone(t)).map((t) => editOf(case_id, t.task_id)));
+  for (const about of drafts.keys()) {
+    const isDead = about.startsWith(editOf(case_id, "")) && !open.has(about) && about !== editing;
+    if (isDead || !mine.has(about.split("/")[2])) drafts.delete(about);
+  }
+}
+
+/** Keeps a change to a task for as long as its form is open. Returns what to call when it closes. */
+export function holdEdit(about) {
+  editing = about;
+  return () => {
+    editing = null;
+    if (state.session) dropDeadDrafts(state.session);
+  };
+}
 
 /** What was sent is a draft no more, unless it was written on meanwhile. */
 export function dropDraft(about, sent) {
@@ -164,6 +205,24 @@ const placeNow = () => ({ view: state.view, caseId: state.session.case_id ?? nul
 const isHere = (place) =>
   place.view === state.view && place.caseId === (state.session.case_id ?? null);
 
+/** The page says itself how far down it is: the browser would not wait for a case that is on its way. */
+history.scrollRestoration = "manual";
+
+/** Keeps with the place how far down the page is, for whoever comes back to it. */
+const markPlace = () => history.replaceState({ ...history.state, top: scrollY }, "");
+// Back and Forward leave a place without a word before, so it is kept whenever the page comes to rest.
+let resting;
+window.addEventListener("scroll", () => {
+  clearTimeout(resting);
+  resting = setTimeout(() => state.session && markPlace(), 150);
+}, { passive: true });
+
+/** Begins at a place, for the keyboard too if what it was on is gone. */
+function arrive(top = 0) {
+  scrollTo(0, top);
+  if (document.activeElement === document.body) document.querySelector("main").focus({ preventScroll: true });
+}
+
 /** Shows the page where this tab was before a reload, or else where the user usually begins. */
 export async function open() {
   const last = history.state;
@@ -173,6 +232,7 @@ export async function open() {
   const views = VIEWS_OF[me().role];
   set({ view: views.includes(last?.view) ? last.view : views[0] });
   remember("replaceState");
+  scrollTo(0, last?.top ?? 0);
 }
 
 function remember(how) {
@@ -207,6 +267,7 @@ async function show(caseId) {
 /** Goes to a view, of another case if one is given. The page stays as it is until that is here. */
 export async function go(view, caseId = state.session.case_id) {
   const before = state.overlay;
+  markPlace();
   try {
     if (!(await show(caseId))) return false;
   } catch (error) {
@@ -220,7 +281,7 @@ export async function go(view, caseId = state.session.case_id) {
   remember(how);
   // What was opened while waiting stays, as a step on top of this place.
   if (state.overlay) history.pushState({ ...history.state, overlay: true }, "");
-  if (isNew) scrollTo(0, 0);
+  if (isNew) arrive();
   return true;
 }
 
@@ -230,7 +291,10 @@ export async function go(view, caseId = state.session.case_id) {
  */
 export function openOverlay(render, ofCase = null) {
   overlayCase = ofCase;
-  if (!history.state?.overlay) history.pushState({ ...history.state, overlay: true }, "");
+  if (!history.state?.overlay) {
+    markPlace();
+    history.pushState({ ...history.state, overlay: true }, "");
+  }
   // Named anew each time: another dialog is another element, not this one with other words.
   const key = Symbol();
   set({ overlay: () => render(key) });
@@ -248,17 +312,29 @@ export function closer() {
   return () => state.overlay === mine && closeOverlay();
 }
 
+/** The choice of a case that Back or Forward made last. */
+let returning = 0;
+
 window.addEventListener("popstate", async ({ state: place }) => {
   if (!state.session || !place) return;
   if (state.overlay) set({ overlay: null });
   // Forward to a dialog that was closed: there is nothing to open again.
   if (place.overlay) return history.back();
   // Someone else was signed in here before, and may have been where this user cannot go.
-  if (!VIEWS_OF[me().role].includes(place.view) || isHere(place)) return;
+  if (!VIEWS_OF[me().role].includes(place.view)) return;
+  if (isHere(place)) {
+    // Back and then Forward before the case has come: it is not waited for any more. What else is
+    // waited for stays, as this may only be a dialog that was closed.
+    if (returning === chosen) show(place.caseId);
+    return;
+  }
+  returning = chosen + 1;
   try {
     if (await show(place.caseId)) {
       set({ view: place.view });
-      scrollTo(0, 0);
+      // Had the case before become another's, this step was given the view that was left.
+      history.replaceState({ ...history.state, ...placeNow(), top: place.top }, "");
+      arrive(place.top);
     }
   } catch (error) {
     say(error.message);

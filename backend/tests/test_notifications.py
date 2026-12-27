@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 from contextlib import closing
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pytest
 
 from app.db import get_connection
-from app.notifications import remind_of_due_tasks
+from app import taiwan
+from app.notifications import forget_due_news, recall_due_news, remind_of_due_tasks
 from tests.conftest import TestClient, auth_header, login, primary_case_id
 
 
@@ -237,3 +238,66 @@ def test_a_reminder_names_what_is_still_to_do(client: TestClient) -> None:
     assert reminders() == [(third, 1, 0)]
     client.delete(f"/tasks/{third}", headers=expert)
     assert reminders() == [], "nothing is left to be reminded of"
+
+
+def test_a_task_taken_back_is_reminded_of_until_it_is_due(client: TestClient) -> None:
+    expert, student = (auth_header(login(client, f"{name}001")) for name in ("expert", "student"))
+    case_id = primary_case_id(client, login(client, "expert001"))
+
+    def reminder_after_undo(deadline: datetime) -> int:
+        task = {"title": "任務", "deadline": deadline.isoformat()}
+        made = client.post(f"/cases/{case_id}/assignments", headers=expert, json={"tasks": [task]}).json()
+        path = f"/tasks/{made['tasks'][0]['task_id']}/complete"
+        with closing(get_connection()) as conn:
+            remind_of_due_tasks(conn, deadline - timedelta(minutes=20))
+            conn.commit()
+        client.post(path, headers=student)
+        client.delete(path, headers=student)
+        [told] = [
+            n for n in client.get("/notifications", headers=student).json()
+            if n["type"] == "task_due" and n["task_id"] == made["tasks"][0]["task_id"]
+        ]
+        return told["is_read"]
+
+    assert reminder_after_undo(taiwan.now() + timedelta(minutes=20)) == 0
+    assert reminder_after_undo(taiwan.now() - timedelta(minutes=20)) == 1
+
+
+def test_a_reminder_names_the_task_that_was_taken_back(client: TestClient) -> None:
+    expert, student = (auth_header(login(client, f"{name}001")) for name in ("expert", "student"))
+    case_id = primary_case_id(client, login(client, "expert001"))
+    deadline = taiwan.now() + timedelta(minutes=20)
+    tasks = [{"title": title, "deadline": deadline.isoformat()} for title in ("一", "二")]
+    made = client.post(f"/cases/{case_id}/assignments", headers=expert, json={"tasks": tasks}).json()
+    ids = [task["task_id"] for task in made["tasks"]]
+    with closing(get_connection()) as conn:
+        remind_of_due_tasks(conn, taiwan.now())
+        conn.commit()
+
+    def told() -> list[tuple[int, int]]:
+        news = client.get("/notifications", headers=student).json()
+        return [(n["task_id"], n["is_read"]) for n in news if n["type"] == "task_due" and n["task_id"] in ids]
+
+    for first, last in (ids, ids[::-1]):
+        client.post(f"/tasks/{first}/complete", headers=student)
+        client.post(f"/tasks/{last}/complete", headers=student)
+        assert told() == [(last, 1)]
+        client.delete(f"/tasks/{first}/complete", headers=student)
+        assert told() == [(first, 0)]
+        client.delete(f"/tasks/{last}/complete", headers=student)
+        assert told() == [(first, 0)], "it names one that is still to do"
+
+
+def test_looking_for_due_tasks_reads_no_whole_table(client: TestClient) -> None:
+    """It is done every minute and after every change, while everybody waits."""
+    with closing(get_connection()) as conn:
+        asked: list[str] = []
+        conn.set_trace_callback(asked.append)
+        remind_of_due_tasks(conn, taiwan.now())
+        forget_due_news(conn, 1)
+        recall_due_news(conn, {"task_id": 1, "case_id": 1, "deadline": "2026-12-26 18:00"}, taiwan.now())
+        conn.set_trace_callback(None)
+        for query in asked:
+            if query.lstrip()[:6] in ("INSERT", "UPDATE"):
+                steps = [row["detail"] for row in conn.execute(f"EXPLAIN QUERY PLAN {query}")]
+                assert not [step for step in steps if step.startswith("SCAN")], steps

@@ -81,16 +81,17 @@ function Hero({ sorted }) {
   );
 }
 
-/** Lists that hold little are open. What is long overdue must not bury the rest. */
-function Board({ title, tasks, opensUpTo = 0 }) {
-  const [chosen, setChosen] = useState(null);
-  if (!tasks.length) return null;
-  const isOpen = chosen ?? tasks.length <= opensUpTo;
+/**
+ * A list that holds little is open at first, and then as it was left: one more task must not close
+ * it under someone's hands. What is long overdue must not bury the rest.
+ */
+function Board({ title, tasks, opensUpTo }) {
+  const [isOpen, setOpen] = useState(tasks.length <= opensUpTo);
   const unread = isOpen ? 0 : tasks.reduce((n, t) => n + t.unread_comment_count, 0);
   return (
     <section class="board">
       <h2>
-        <button type="button" class="board-toggle" aria-expanded={isOpen} onClick={() => setChosen(!isOpen)}>
+        <button type="button" class="board-toggle" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}>
           {title}
           <span>{tasks.length}</span>
           {unread > 0 && <em>{unread} 則新留言</em>}
@@ -116,7 +117,7 @@ export function TodayView() {
       <div class={`columns${isBare ? " is-bare" : ""}`} key={state.session.case_id}>
         <div class="column">
           {today.length > 0 && (
-            <section class="board board--today">
+            <section class="board">
               <header class="section-head">
                 <h2>
                   今天
@@ -133,9 +134,11 @@ export function TodayView() {
             </section>
           )}
           <div class="boards">
-            <Board title={student ? "之前還沒做的" : "逾期"} tasks={overdue} opensUpTo={3} />
-            <Board title="隨時可以做" tasks={undated} opensUpTo={5} />
-            <Board title="之後" tasks={later} opensUpTo={3} />
+            {overdue.length > 0 && (
+              <Board key="overdue" title={student ? "之前還沒做的" : "逾期"} tasks={overdue} opensUpTo={3} />
+            )}
+            {undated.length > 0 && <Board key="undated" title="隨時可以做" tasks={undated} opensUpTo={5} />}
+            {later.length > 0 && <Board key="later" title="之後" tasks={later} opensUpTo={3} />}
           </div>
         </div>
         <div class="column">

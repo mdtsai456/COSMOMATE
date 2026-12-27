@@ -101,9 +101,10 @@ def notifications_json(conn: sqlite3.Connection, user_id: int, unread_only: bool
     )
 
 
-def remind_of_due_tasks(conn: sqlite3.Connection, now: datetime) -> None:
-    """Tells a student, once, of the tasks of a case that are due soon at the same time."""
-    conn.execute(
+def remind_of_due_tasks(conn: sqlite3.Connection, now: datetime) -> int:
+    """Tells a student, once, of the tasks of a case that are due soon at the same time.
+    Returns how many reminders that made."""
+    return conn.execute(
         """
         INSERT INTO notifications (user_id, type, task_id, case_id, actor_id)
         SELECT c.student_id, 'task_due', MIN(t.task_id), c.case_id, ta.assigned_by
@@ -118,7 +119,7 @@ def remind_of_due_tasks(conn: sqlite3.Connection, now: datetime) -> None:
         GROUP BY c.case_id, t.deadline
         """,
         {"now": as_deadline(now), "soon": as_deadline(now + REMIND_BEFORE)},
-    )
+    ).rowcount
 
 
 def hand_on_due_news(conn: sqlite3.Connection, going: list[int]) -> None:
@@ -178,11 +179,11 @@ def forget_due_news(conn: sqlite3.Connection, task_id: int) -> None:
     conn.execute(
         """
         UPDATE notifications SET is_read = 1
-        WHERE type = 'task_due' AND is_read = 0 AND notification_id IN (
+        WHERE is_read = 0 AND notification_id IN (
             SELECT n.notification_id
             FROM tasks done
             JOIN task_assignments ta ON ta.assignment_id = done.assignment_id
-            JOIN notifications n ON n.case_id = ta.case_id
+            JOIN notifications n ON n.case_id = ta.case_id AND n.type = 'task_due'
             JOIN tasks told ON told.task_id = n.task_id AND told.deadline = done.deadline
             WHERE done.task_id = :task_id AND NOT EXISTS (
                 SELECT 1 FROM tasks left_over JOIN task_assignments la USING (assignment_id)
@@ -192,4 +193,23 @@ def forget_due_news(conn: sqlite3.Connection, task_id: int) -> None:
         )
         """,
         {"task_id": task_id},
+    )
+
+
+def recall_due_news(conn: sqlite3.Connection, task: sqlite3.Row, now: datetime) -> None:
+    """Once a task is taken back, there is something to do again at its deadline, unless that is over.
+    A reminder that names a finished task names this one instead."""
+    conn.execute(
+        """
+        UPDATE notifications SET is_read = 0, task_id = (
+            SELECT IIF(t.completed_at IS NULL, t.task_id, :task_id)
+            FROM tasks t WHERE t.task_id = notifications.task_id
+        )
+        WHERE type = 'task_due' AND case_id = :case_id AND :deadline > :now
+          AND (SELECT deadline FROM tasks t WHERE t.task_id = notifications.task_id) = :deadline
+        """,
+        {
+            "task_id": task["task_id"], "case_id": task["case_id"],
+            "deadline": task["deadline"], "now": as_deadline(now),
+        },
     )

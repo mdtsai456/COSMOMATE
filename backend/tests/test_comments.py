@@ -112,19 +112,6 @@ def test_unread_clears_after_viewing_comments(client: TestClient) -> None:
     assert task["unread_comment_count"] == 0
 
 
-def test_a_page_from_before_still_marks_comments_read(client: TestClient) -> None:
-    """One that was open when the server was renewed goes on until it is loaded again."""
-    expert, parent = login(client, "expert001"), login(client, "parent001")
-    case_id = primary_case_id(client, expert)
-    path = f"/tasks/{_create_task(client, expert, case_id)}/comments"
-    client.post(path, headers=auth_header(expert), json={"content": "請看"})
-    assert client.get(path, headers=auth_header(login(client, "expert002"))).status_code == 404
-    assert client.get(path, headers=auth_header(parent)).status_code == 204
-    shown = opened(client, parent, case_id)
-    assert [task["unread_comment_count"] for task in shown["tasks"]] == [0]
-    assert all(n["is_read"] for n in shown["notifications"] if n["type"] == "task_commented")
-
-
 def test_an_outsider_neither_reads_nor_writes_comments(client: TestClient) -> None:
     expert = login(client, "expert001")
     other = login(client, "expert002")

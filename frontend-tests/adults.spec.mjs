@@ -568,6 +568,98 @@ test("a deadline changed elsewhere stays when only the title is changed here", a
   expect(task).toMatchObject({ title: "散步半小時", deadline: due(3) });
 });
 
+test("a change to a task half written is there again after closing, until it is called off", async ({ page, family }) => {
+  await family.assign("散步", due(1));
+  await signIn(page, family.people.Expert.username);
+  await open(page);
+  const edit = async () => {
+    await page.getByRole("button", { name: /^散步/ }).click();
+    await page.getByRole("button", { name: "編輯" }).click();
+  };
+  await edit();
+  await page.getByLabel("內容").fill("繞公園一圈");
+  await page.keyboard.press("Escape");
+  await edit();
+  await expect(page.getByLabel("內容")).toHaveValue("繞公園一圈");
+  await page.getByRole("button", { name: "取消" }).click();
+  await page.getByRole("button", { name: "編輯" }).click();
+  await expect(page.getByLabel("內容")).toHaveValue("");
+});
+
+test("a change half written outlives a look at another case, and ends when the task is done", async ({ page, family }) => {
+  const id = await family.assign("散步", due(1));
+  const { case_id: other } = await family.sibling("leo");
+  await signIn(page, family.people.Expert.username);
+  await open(page);
+  const task = page.getByRole("button", { name: /^散步/ });
+  const content = page.getByLabel("內容");
+  const edit = async () => {
+    await task.click();
+    await page.getByRole("button", { name: "編輯" }).click();
+  };
+  await edit();
+  await content.fill("繞公園一圈");
+  await page.keyboard.press("Escape");
+  await page.getByLabel("選擇 Case").selectOption(String(other));
+  await expect(task).toHaveCount(0);
+  await page.getByLabel("選擇 Case").selectOption(String(family.caseId));
+  await edit();
+  await expect(content).toHaveValue("繞公園一圈");
+  await page.keyboard.press("Escape");
+  await family.student.ask("POST", `/tasks/${id}/complete`);
+  await catchUp(page);
+  await expect(task).toContainText("完成");
+  await family.student.ask("DELETE", `/tasks/${id}/complete`);
+  await catchUp(page);
+  await expect(task).toContainText("截止");
+  await edit();
+  await expect(content).toHaveValue("");
+});
+
+test("a task that is finished while it is edited says so, and takes away nothing that was written", async ({ page, family }) => {
+  const id = await family.assign("散步", due(1));
+  await signIn(page, family.people.Expert.username);
+  await open(page);
+  await page.getByRole("button", { name: /^散步/ }).click();
+  await page.getByRole("button", { name: "編輯" }).click();
+  const content = page.getByLabel("內容");
+  await content.fill("繞公園一圈");
+  await family.student.ask("POST", `/tasks/${id}/complete`);
+  await catchUp(page);
+  await expect(page.getByText("這個任務剛剛完成了，無法再修改")).toBeVisible();
+  await expect(content).toHaveValue("繞公園一圈");
+  await page.getByRole("button", { name: "儲存" }).dispatchEvent("click");
+  await expect(content).toHaveValue("繞公園一圈");
+  await page.keyboard.press("Escape");
+  await family.student.ask("DELETE", `/tasks/${id}/complete`);
+  await catchUp(page);
+  await page.getByRole("button", { name: /^散步.*截止/ }).click();
+  await page.getByRole("button", { name: "編輯" }).click();
+  await expect(content).toHaveValue("");
+});
+
+test("the keyboard stays in the task through editing and answering", async ({ page, family }) => {
+  const id = await family.assign("散步", due(1));
+  await family.expert.ask("POST", `/tasks/${id}/comments`, { content: "還順利嗎？", parent_comment_id: null });
+  await signIn(page, family.people.Expert.username);
+  await open(page);
+  const inDialog = () => page.evaluate(() => Boolean(document.activeElement.closest("dialog")));
+  const task = page.getByRole("button", { name: /^散步/ });
+  await task.press("Enter");
+  await page.getByRole("button", { name: "編輯" }).press("Enter");
+  await expect(page.getByRole("dialog", { name: "編輯任務" })).toBeVisible();
+  expect(await inDialog()).toBe(true);
+  await page.getByRole("button", { name: "取消" }).press("Enter");
+  await expect(page.getByRole("dialog", { name: "散步" })).toBeVisible();
+  expect(await inDialog()).toBe(true);
+  await page.getByRole("button", { name: "回覆" }).press("Enter");
+  await page.getByLabel("回覆這則留言").fill("很順利");
+  await page.getByRole("button", { name: "送出" }).press("Enter");
+  await expect(page.getByRole("region", { name: "留言" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(task).toBeFocused();
+});
+
 test("a time that is over is pointed out, and can still be meant", async ({ page, family }) => {
   await signIn(page, family.people.Parent.username);
   await page.getByRole("button", { name: "指派任務" }).click();
@@ -612,6 +704,33 @@ test("what is overdue for more than a week asks for no attention", async ({ page
   await expect(page.getByText("很久以前的")).toBeVisible();
 });
 
+test("a case that has only begun is not quiet, and its report says that there is nothing yet", async ({ page, family }) => {
+  await signIn(page, family.people.Expert.username);
+  await expect(headline(page)).toHaveText("每位學生都一切如常");
+  await open(page);
+  await view(page, "狀態").click();
+  await expect(page.getByText("最近 14 天沒有心情，也沒有到期的任務")).toBeVisible();
+  await expect(page.locator(".chart")).toHaveCount(0);
+  await family.assign("昨天的", due(-1));
+  await catchUp(page);
+  await expect(page.locator(".chart")).toBeVisible();
+});
+
+test("a usual deadline is one press away, and another press takes it back", async ({ page, family }) => {
+  await signIn(page, family.people.Expert.username);
+  await open(page);
+  await page.getByRole("button", { name: "指派任務" }).click();
+  const tomorrow = page.getByRole("button", { name: "明天 18:00" });
+  await tomorrow.click();
+  await expect(page.getByLabel("截止時間")).toHaveValue(due(1).replace(" ", "T"));
+  await tomorrow.click();
+  await expect(page.getByLabel("截止時間")).toHaveValue("");
+  await tomorrow.click();
+  await page.getByLabel("標題").fill("整理書包");
+  await page.getByRole("button", { name: "指派", exact: true }).click();
+  await expect(page.getByRole("button", { name: /^整理書包/ })).toContainText("明天 18:00 截止");
+});
+
 test("an administrator hands a case to another expert, who takes over its tasks", async ({ page, browser, baseURL, family }) => {
   const { Expert: before } = family.people;
   const after = await family.add("Expert", "王專家", `${before.username}-new`);
@@ -637,4 +756,60 @@ test("an administrator hands a case to another expert, who takes over its tasks"
   await theirs.getByRole("button", { name: "儲存" }).click();
   await expect(theirs.getByRole("dialog", { name: "散步半小時" })).toBeVisible();
   await theirs.close();
+});
+
+test("an expert is told when the case they look at becomes another's", async ({ page, family }) => {
+  const { user_id: expert_id } = await family.add("Expert", "王專家", `${family.people.Expert.username}-next`);
+  await family.sibling("leo");
+  await family.assign("散步");
+  await signIn(page, family.people.Expert.username);
+  await open(page);
+  await page.getByRole("button", { name: /^散步/ }).click();
+  await family.admin.ask("PATCH", `/admin/cases/${family.caseId}`, { expert_id });
+  await catchUp(page);
+  await expect(page.locator("#toast")).toHaveText("小安的 Case 已經交給其他專家");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(headline(page)).toContainText("leo");
+});
+
+test("what was half written about a case that is another's by now keeps no new version waiting", async ({ page, family }) => {
+  const { user_id: expert_id } = await family.add("Expert", "王專家", `${family.people.Expert.username}-next`);
+  await family.sibling("leo");
+  await family.assign("散步", due(1));
+  await signIn(page, family.people.Expert.username);
+  await open(page);
+  await page.getByRole("button", { name: /^散步/ }).click();
+  await page.getByLabel(/^寫下留言/).fill("還順利嗎？");
+  await page.getByRole("button", { name: "編輯" }).click();
+  await page.getByLabel("內容").fill("繞公園一圈");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const hearOfNewPage = () =>
+    page.evaluate(() => {
+      window.isOld = true;
+      navigator.serviceWorker.dispatchEvent(new MessageEvent("message", { data: { newPage: true } }));
+    });
+  await hearOfNewPage();
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => window.isOld)).toBe(true);
+  await family.admin.ask("PATCH", `/admin/cases/${family.caseId}`, { expert_id });
+  await catchUp(page);
+  await expect(headline(page)).toContainText("leo");
+  await hearOfNewPage();
+  await page.waitForFunction(() => !window.isOld);
+});
+
+test("Back still leads to the overview after a case became another's on the way there", async ({ page, family }) => {
+  const { user_id: expert_id } = await family.add("Expert", "王專家", `${family.people.Expert.username}-next`);
+  await family.sibling("leo");
+  await signIn(page, family.people.Expert.username);
+  await open(page);
+  await expect(headline(page)).toContainText("小安");
+  await family.admin.ask("PATCH", `/admin/cases/${family.caseId}`, { expert_id });
+  await page.goBack();
+  await expect(page.locator(".case-card")).toHaveCount(1);
+  await page.locator(".case-card", { hasText: "leo" }).click();
+  await expect(headline(page)).toContainText("leo");
+  await page.goBack();
+  await expect(page.locator(".case-card")).toHaveCount(1);
 });

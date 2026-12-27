@@ -1,7 +1,7 @@
 {
  "openapi": "3.1.0",
  "info": {
-  "title": "Perfect Co-parenting API",
+  "title": "CosmoMate API",
   "version": "0.1.0"
  },
  "paths": {
@@ -36,6 +36,9 @@
         }
        }
       }
+     },
+     "default": {
+      "$ref": "#/components/responses/Refused"
      }
     }
    }
@@ -91,6 +94,9 @@
         }
        }
       }
+     },
+     "default": {
+      "$ref": "#/components/responses/Refused"
      }
     }
    }
@@ -132,6 +138,9 @@
         }
        }
       }
+     },
+     "default": {
+      "$ref": "#/components/responses/Refused"
      }
     },
     "security": [
@@ -178,6 +187,9 @@
         }
        }
       }
+     },
+     "default": {
+      "$ref": "#/components/responses/Refused"
      }
     },
     "security": [
@@ -226,6 +238,9 @@
      },
      "304": {
       "description": "Nothing changed since the answer with that ETag."
+     },
+     "default": {
+      "$ref": "#/components/responses/Refused"
      }
     },
     "security": [
@@ -273,6 +288,9 @@
         }
        }
       }
+     },
+     "default": {
+      "$ref": "#/components/responses/Refused"
      }
     }
    }
@@ -332,6 +350,9 @@
         }
        }
       }
+     },
+     "default": {
+      "$ref": "#/components/responses/Refused"
      }
     }
    }
@@ -391,6 +412,9 @@
         }
        }
       }
+     },
+     "default": {
+      "$ref": "#/components/responses/Refused"
      }
     }
    }
@@ -445,6 +469,9 @@
         }
        }
       }
+     },
+     "default": {
+      "$ref": "#/components/responses/Refused"
      }
     }
    }
@@ -504,6 +531,9 @@
         }
        }
       }
+     },
+     "default": {
+      "$ref": "#/components/responses/Refused"
      }
     }
    },
@@ -544,6 +574,9 @@
         }
        }
       }
+     },
+     "default": {
+      "$ref": "#/components/responses/Refused"
      }
     }
    }
@@ -593,6 +626,9 @@
         }
        }
       }
+     },
+     "default": {
+      "$ref": "#/components/responses/Refused"
      }
     }
    },
@@ -641,53 +677,14 @@
         }
        }
       }
+     },
+     "default": {
+      "$ref": "#/components/responses/Refused"
      }
     }
    }
   },
   "/tasks/{task_id}/comments": {
-   "get": {
-    "tags": [
-     "tasks"
-    ],
-    "summary": "Read Comments",
-    "description": "The same as `POST /tasks/{task_id}/comments/read`, for pages from before it that are still open.",
-    "operationId": "read_comments_before",
-    "deprecated": true,
-    "security": [
-     {
-      "SessionCookie": []
-     }
-    ],
-    "parameters": [
-     {
-      "name": "task_id",
-      "in": "path",
-      "required": true,
-      "schema": {
-       "type": "integer",
-       "maximum": 9223372036854775807,
-       "minimum": 1,
-       "title": "Task Id"
-      }
-     }
-    ],
-    "responses": {
-     "204": {
-      "description": "Successful Response"
-     },
-     "422": {
-      "description": "Validation Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      }
-     }
-    }
-   },
    "post": {
     "tags": [
      "tasks"
@@ -742,6 +739,9 @@
         }
        }
       }
+     },
+     "default": {
+      "$ref": "#/components/responses/Refused"
      }
     }
    }
@@ -785,15 +785,8 @@
        }
       }
      },
-     "422": {
-      "description": "Validation Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      }
+     "default": {
+      "$ref": "#/components/responses/Refused"
      }
     }
    }
@@ -840,6 +833,9 @@
         }
        }
       }
+     },
+     "default": {
+      "$ref": "#/components/responses/Refused"
      }
     },
     "security": [
@@ -898,15 +894,8 @@
        }
       }
      },
-     "422": {
-      "description": "Validation Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      }
+     "default": {
+      "$ref": "#/components/responses/Refused"
      }
     }
    }
@@ -938,13 +927,8 @@
     "summary": "Redirect Old Address",
     "operationId": "redirect_old_address_app_get",
     "responses": {
-     "200": {
-      "description": "Successful Response",
-      "content": {
-       "application/json": {
-        "schema": {}
-       }
-      }
+     "307": {
+      "description": "The page has moved to `/`."
      }
     }
    }
@@ -994,6 +978,9 @@
         }
        }
       }
+     },
+     "default": {
+      "$ref": "#/components/responses/Refused"
      }
     },
     "security": [
@@ -1053,6 +1040,9 @@
         }
        }
       }
+     },
+     "default": {
+      "$ref": "#/components/responses/Refused"
      }
     },
     "security": [
@@ -1087,6 +1077,9 @@
         }
        }
       }
+     },
+     "default": {
+      "$ref": "#/components/responses/Refused"
      }
     },
     "security": [
@@ -1126,6 +1119,9 @@
         }
        }
       }
+     },
+     "default": {
+      "$ref": "#/components/responses/Refused"
      }
     },
     "security": [
@@ -1163,6 +1159,9 @@
         }
        }
       }
+     },
+     "default": {
+      "$ref": "#/components/responses/Refused"
      }
     },
     "security": [
@@ -1211,6 +1210,9 @@
         }
        }
       }
+     },
+     "default": {
+      "$ref": "#/components/responses/Refused"
      }
     }
    }
@@ -1264,6 +1266,9 @@
         }
        }
       }
+     },
+     "default": {
+      "$ref": "#/components/responses/Refused"
      }
     }
    }
@@ -1948,7 +1953,7 @@
       "anyOf": [
        {
         "type": "string",
-        "maxLength": 2000
+        "maxLength": 2100
        },
        {
         "type": "null"
@@ -2370,6 +2375,26 @@
     "type": "apiKey",
     "in": "cookie",
     "name": "session"
+   }
+  },
+  "responses": {
+   "Refused": {
+    "description": "Not done, and why: 400, 401, 403, 404, 409, 429 or 503.",
+    "content": {
+     "application/json": {
+      "schema": {
+       "type": "object",
+       "required": [
+        "detail"
+       ],
+       "properties": {
+        "detail": {
+         "type": "string"
+        }
+       }
+      }
+     }
+    }
    }
   }
  }

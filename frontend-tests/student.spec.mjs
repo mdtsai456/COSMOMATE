@@ -103,7 +103,9 @@ test("a note written elsewhere is shown, and stays when another mood is picked",
   await expect(page.getByLabel("一句話")).toHaveValue("手機寫的");
   await page.getByRole("button", { name: "開心", exact: true }).click();
   await expect(page.getByRole("button", { name: "開心", exact: true })).toHaveAttribute("aria-pressed", "true");
-  expect((await family.student.ask("GET", "/session")).moods).toMatchObject([{ mood: "happy", note: "手機寫的" }]);
+  await expect
+    .poll(async () => (await family.student.ask("GET", "/session")).moods)
+    .toMatchObject([{ mood: "happy", note: "手機寫的" }]);
 });
 
 test("a note half written is there again after looking at another day or view", async ({ page, family }) => {
@@ -128,9 +130,41 @@ test("of two moods picked in a row the last one is kept", async ({ page, family 
   });
   await page.getByRole("button", { name: "生氣", exact: true }).click();
   await page.getByRole("button", { name: "開心", exact: true }).click();
+  // It shows at once, and is said to be saved only when it is.
   await expect(page.getByRole("button", { name: "開心", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("儲存中…")).toBeVisible();
+  await expect(page.getByText("已儲存")).toBeVisible();
   const { moods: [mood] } = await family.student.ask("GET", "/session");
   expect(mood.mood).toBe("happy");
+});
+
+test("the words are saved with the mood that was picked, also while that is on its way", async ({ page, family }) => {
+  await family.student.ask("PUT", `/cases/${family.caseId}/moods`, {
+    mood: "calm", note: "", entry_date: due(0).slice(0, 10),
+  });
+  await signIn(page, family.people.Student.username);
+  await page.route("**/moods", async (route) => {
+    await new Promise((done) => setTimeout(done, 800));
+    await route.continue();
+  });
+  await page.getByLabel("一句話").fill("今天天氣很好");
+  const happy = page.getByRole("button", { name: "開心", exact: true });
+  await happy.click();
+  // It is marked as not to be pressed, which stops no finger.
+  await page.getByRole("button", { name: "儲存這句話" }).dispatchEvent("click");
+  await expect(happy).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("已儲存")).toBeVisible();
+  const { moods } = await family.student.ask("GET", "/session");
+  expect(moods).toMatchObject([{ mood: "happy", note: "今天天氣很好" }]);
+});
+
+test("a mood that could not be saved does not stay picked", async ({ page, family }) => {
+  await signIn(page, family.people.Student.username);
+  await page.route("**/moods", (route) => route.abort());
+  const happy = page.getByRole("button", { name: "開心", exact: true });
+  await happy.click();
+  await expect(page.locator(".mood-card .error")).not.toBeEmpty();
+  await expect(happy).toHaveAttribute("aria-pressed", "false");
 });
 
 test("today is another day after midnight, also when it was chosen", async ({ page, family }) => {
