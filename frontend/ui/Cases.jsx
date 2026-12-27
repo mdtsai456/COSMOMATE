@@ -3,7 +3,7 @@ import { studentLevel } from "../js/progress.js";
 import { moodTrend } from "../js/report.js";
 import { caseTitle, go, openOverlay, state } from "../js/store.js";
 import { NewCaseDialog } from "./Assign.jsx";
-import { Icon, Mood, Portrait } from "./parts.jsx";
+import { Icon, Mood, Portrait, ViewHead } from "./parts.jsx";
 
 /** Why a case should be looked at. The longer the list, the sooner. */
 function concerns(c, today) {
@@ -20,7 +20,7 @@ function concerns(c, today) {
   ].filter(Boolean);
 }
 
-export const openNewCase = () => openOverlay((key) => <NewCaseDialog key={key} />);
+export const openNewCase = () => openOverlay(() => <NewCaseDialog />);
 
 function CaseCard({ item: { c, reasons }, today }) {
   const byDay = new Map(c.recent_moods.map((m) => [m.entry_date, m.mood]));
@@ -70,16 +70,13 @@ export function CasesView() {
   const needing = new Set(items.filter((item) => item.reasons.length).map((item) => item.c.student_id)).size;
   return (
     <section class="cases">
-      <header class="section-head">
-        <div>
-          <h1>{needing ? `${needing} 位學生需要你看一下` : "每位學生都一切如常"}</h1>
-          <p>共 {items.length} 個 Case，需要留意的排在前面</p>
-        </div>
+      <ViewHead title={needing ? `${needing} 位學生需要你看一下` : "每位學生都一切如常"}
+        about={`共 ${items.length} 個 Case，需要留意的排在前面`}>
         <button type="button" class="btn" onClick={openNewCase}>
           <Icon name="plus" />
           新增 Case
         </button>
-      </header>
+      </ViewHead>
       <ul class="case-list">
         {items.map((item) => (
           <CaseCard key={item.c.case_id} item={item} today={today} />

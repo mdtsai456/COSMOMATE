@@ -3,7 +3,9 @@
  * `/session`, is all there is to know; the page asks it again and again, and after every change.
  */
 
+import { Fragment, h } from "preact";
 import { api, send } from "./api.js";
+import { CASE_KEY, firstCase, sessionPath } from "./kept.js";
 import { isDone, studentLevel } from "./progress.js";
 
 export const state = {
@@ -42,7 +44,7 @@ let overlayCase = null;
 export async function sync() {
   const turn = (asked += 1);
   const caseId = wanted;
-  const path = `/session?case=${caseId ?? ""}`;
+  const path = sessionPath(caseId);
   const headers = known.path === path ? { "If-None-Match": known.etag } : {};
   const answer = await send(path, { headers });
   const session = answer.status === 304 ? state.session : await answer.json();
@@ -56,7 +58,7 @@ export async function sync() {
   if (session !== state.session) {
     // Asking for the case by its name gets the same answer from now on.
     wanted = session.case_id ?? null;
-    known = { path: `/session?case=${wanted ?? ""}`, etag: answer.headers.get("etag") };
+    known = { path: sessionPath(wanted), etag: answer.headers.get("etag") };
     dropDeadDrafts(session);
   }
   const before = state.session?.case_id && currentCase();
@@ -186,7 +188,6 @@ export const caseTitle = (c) => c.case_name || `Case #${c.case_id}`;
 
 /* ---- Where the user is ---- */
 
-const CASE_KEY = "pcp_case";
 /** How long a case may take before the page shows that it waits for one. */
 const SLOW_MS = 150;
 let slow;
@@ -226,7 +227,7 @@ function arrive(top = 0) {
 /** Shows the page where this tab was before a reload, or else where the user usually begins. */
 export async function open() {
   const last = history.state;
-  wanted = last?.caseId ?? (Number(localStorage.getItem(CASE_KEY)) || null);
+  wanted = firstCase();
   // Only a change on its way could refuse the answer, and nobody is here yet to make one.
   await sync();
   const views = VIEWS_OF[me().role];
@@ -297,7 +298,7 @@ export function openOverlay(render, ofCase = null) {
   }
   // Named anew each time: another dialog is another element, not this one with other words.
   const key = Symbol();
-  set({ overlay: () => render(key) });
+  set({ overlay: () => h(Fragment, { key }, render()) });
 }
 
 export function closeOverlay() {

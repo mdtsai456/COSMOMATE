@@ -3,6 +3,9 @@
 import { deadlineKey, hasPassed, taiwanDay } from "./dates.js";
 import { finishedOn, isDone } from "./progress.js";
 
+/** A day on which there is nothing. */
+export const emptyDay = (day) => ({ day, mood: null, done: [], missed: [], open: [], comments: [] });
+
 /**
  * The days on which there is anything, latest first, days to come among them. A finished task
  * belongs to the day it was done, and one that is not to the day it is due.
@@ -10,7 +13,7 @@ import { finishedOn, isDone } from "./progress.js";
 export function dayRecords({ tasks, moods, comments }, now = new Date()) {
   const days = new Map();
   const on = (day) => {
-    if (!days.has(day)) days.set(day, { day, mood: null, done: [], missed: [], open: [], comments: [] });
+    if (!days.has(day)) days.set(day, emptyDay(day));
     return days.get(day);
   };
   for (const mood of moods) on(mood.entry_date).mood = mood;

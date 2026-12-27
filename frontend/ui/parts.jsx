@@ -67,6 +67,43 @@ export const Sparks = () => (
   </span>
 );
 
+/** What a view is about, and beside it what can be done there. */
+export const ViewHead = ({ title, about, children }) => (
+  <header class="section-head">
+    <div>
+      <h1>{title}</h1>
+      <p>{about}</p>
+    </div>
+    {children}
+  </header>
+);
+
+/** A choice between a few, given as pairs of a value and its name. */
+export const Segments = ({ label, options, chosen, onChoose }) => (
+  <div class="segments" role="group" aria-label={label}>
+    {options.map(([value, name]) => (
+      <button key={value} type="button" aria-pressed={value === chosen} onClick={() => onChoose(value)}>
+        {name}
+      </button>
+    ))}
+  </div>
+);
+
+/** Something that is on or off, with what that means. Without `onToggle` it only says so. */
+export const Setting = ({ title, about, error, isOn, busy, onToggle }) => (
+  <section class="setting">
+    <div>
+      <h3>{title}</h3>
+      <p class="note">{about}</p>
+      <ErrorText>{error}</ErrorText>
+    </div>
+    {onToggle && (
+      <button type="button" role="switch" class="switch" aria-checked={isOn} aria-label={title}
+        aria-disabled={busy} onClick={onToggle} />
+    )}
+  </section>
+);
+
 const PAGE = 30;
 
 /** A long list, so many at a time: thousands of rows would take the browser a while to draw. */

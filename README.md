@@ -112,6 +112,7 @@ uv run python -m app
 - `js/dates.js`、`js/progress.js`、`js/records.js`、`js/report.js`、`js/moods.js`、`js/news.js`：不碰畫面的計算與文字
 - `js/stage.js`、`js/login.js`、`js/login-motion.js`：開場與登入。開場在建置時就寫進頁面，不必等程式執行
 - `early.js`：已登入的人一開啟頁面就先發出 `/session`
+- `js/kept.js`：瀏覽器記得的項目與 `/session` 的網址，由 `early.js` 與主程式共用，兩邊問的才會是同一個 Case
 - `sw.js`：Service Worker。保存 `index.html`，再次開啟時不必等網路；發現新版就讓頁面自動換過去（正在輸入時不打斷，下次開啟才換）。關著網頁時的提醒也由它顯示。日後若要停用，請發布一個呼叫 `registration.unregister()` 的 `sw.js`，不要只刪除檔案
 - `styles.css`：全部樣式，顏色等共用數值定義在檔案開頭的 `:root`，深色模式隨裝置設定，只換掉其中的顏色。字型使用系統內建的中文字型
 - `img/`：所有圖片（WebP，已裁成畫面上實際使用的大小；應用程式圖示為 PNG）

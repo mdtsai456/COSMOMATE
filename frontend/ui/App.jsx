@@ -97,7 +97,7 @@ function TopBar({ hasCase }) {
           </button>
         )}
         <button type="button" class="account" aria-label={`${name}的帳號`}
-          onClick={() => openOverlay((key) => <AccountDialog key={key} />)}>
+          onClick={() => openOverlay(() => <AccountDialog />)}>
           <Icon name="person" />
           <span>{name}</span>
         </button>

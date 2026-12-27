@@ -49,7 +49,7 @@ function Level() {
 
 const openAssign = () => {
   const { case_id } = state.session;
-  openOverlay((key) => <AssignDialog key={key} caseId={case_id} />, case_id);
+  openOverlay(() => <AssignDialog caseId={case_id} />, case_id);
 };
 
 /** The night above the day's work: the moon grows as the day's tasks are done. */
