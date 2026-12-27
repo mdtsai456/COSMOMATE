@@ -68,7 +68,6 @@ class Request:
         return model.parse(given, ["body"])
 
 
-type Answer = str | Response | None
 type Endpoint = Callable[..., Any]
 
 

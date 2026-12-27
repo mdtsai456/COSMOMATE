@@ -65,8 +65,7 @@
         "Student",
         "Parent"
        ],
-       "type": "string",
-       "title": "Role"
+       "type": "string"
       }
      }
     ],
@@ -79,8 +78,7 @@
          "type": "array",
          "items": {
           "$ref": "#/components/schemas/UserOut"
-         },
-         "title": "Response List Users By Role Users Get"
+         }
         }
        }
       }
@@ -213,8 +211,7 @@
       "in": "query",
       "required": false,
       "schema": {
-       "type": "string",
-       "title": "Case"
+       "type": "string"
       }
      }
     ],
@@ -270,8 +267,7 @@
       "schema": {
        "type": "integer",
        "maximum": 9223372036854775807,
-       "minimum": 1,
-       "title": "Case Id"
+       "minimum": 1
       }
      }
     ],
@@ -315,8 +311,7 @@
       "schema": {
        "type": "integer",
        "maximum": 9223372036854775807,
-       "minimum": 1,
-       "title": "Case Id"
+       "minimum": 1
       }
      }
     ],
@@ -377,8 +372,7 @@
       "schema": {
        "type": "integer",
        "maximum": 9223372036854775807,
-       "minimum": 1,
-       "title": "Case Id"
+       "minimum": 1
       }
      }
     ],
@@ -440,8 +434,7 @@
       "schema": {
        "type": "integer",
        "maximum": 9223372036854775807,
-       "minimum": 1,
-       "title": "Case Id"
+       "minimum": 1
       }
      },
      {
@@ -451,8 +444,7 @@
       "schema": {
        "type": "integer",
        "maximum": 9223372036854775807,
-       "minimum": 1,
-       "title": "Assignment Id"
+       "minimum": 1
       }
      }
     ],
@@ -496,8 +488,7 @@
       "schema": {
        "type": "integer",
        "maximum": 9223372036854775807,
-       "minimum": 1,
-       "title": "Task Id"
+       "minimum": 1
       }
      }
     ],
@@ -556,8 +547,7 @@
       "schema": {
        "type": "integer",
        "maximum": 9223372036854775807,
-       "minimum": 1,
-       "title": "Task Id"
+       "minimum": 1
       }
      }
     ],
@@ -601,8 +591,7 @@
       "schema": {
        "type": "integer",
        "maximum": 9223372036854775807,
-       "minimum": 1,
-       "title": "Task Id"
+       "minimum": 1
       }
      }
     ],
@@ -652,8 +641,7 @@
       "schema": {
        "type": "integer",
        "maximum": 9223372036854775807,
-       "minimum": 1,
-       "title": "Task Id"
+       "minimum": 1
       }
      }
     ],
@@ -704,8 +692,7 @@
       "schema": {
        "type": "integer",
        "maximum": 9223372036854775807,
-       "minimum": 1,
-       "title": "Task Id"
+       "minimum": 1
       }
      }
     ],
@@ -765,8 +752,7 @@
       "required": false,
       "schema": {
        "type": "boolean",
-       "default": false,
-       "title": "Unread Only"
+       "default": false
       }
      }
     ],
@@ -779,8 +765,7 @@
          "type": "array",
          "items": {
           "$ref": "#/components/schemas/NotificationOut"
-         },
-         "title": "Response List Notifications Notifications Get"
+         }
         }
        }
       }
@@ -818,8 +803,7 @@
          "additionalProperties": {
           "type": "integer"
          },
-         "type": "object",
-         "title": "Response Mark Notifications Read Notifications Read Post"
+         "type": "object"
         }
        }
       }
@@ -858,8 +842,7 @@
       "in": "path",
       "required": true,
       "schema": {
-       "type": "string",
-       "title": "Student Code"
+       "type": "string"
       }
      },
      {
@@ -874,8 +857,7 @@
         {
          "type": "null"
         }
-       ],
-       "title": "X-Watch-Key"
+       ]
       }
      }
     ],
@@ -888,8 +870,7 @@
          "type": "array",
          "items": {
           "$ref": "#/components/schemas/WatchReminder"
-         },
-         "title": "Response Student Reminders Watch Students  Student Code  Reminders Get"
+         }
         }
        }
       }
@@ -913,8 +894,7 @@
          "additionalProperties": {
           "type": "string"
          },
-         "type": "object",
-         "title": "Response Health Health Get"
+         "type": "object"
         }
        }
       }
@@ -1005,8 +985,7 @@
       "required": true,
       "schema": {
        "type": "integer",
-       "minimum": 1,
-       "title": "User Id"
+       "minimum": 1
       }
      }
     ],
@@ -1192,8 +1171,7 @@
       "schema": {
        "type": "integer",
        "maximum": 9223372036854775807,
-       "minimum": 1,
-       "title": "Task Id"
+       "minimum": 1
       }
      }
     ],
@@ -1238,8 +1216,7 @@
       "schema": {
        "type": "integer",
        "maximum": 9223372036854775807,
-       "minimum": 1,
-       "title": "Case Id"
+       "minimum": 1
       }
      }
     ],
@@ -1279,16 +1256,13 @@
    "AdminUserOut": {
     "properties": {
      "user_id": {
-      "type": "integer",
-      "title": "User Id"
+      "type": "integer"
      },
      "username": {
-      "type": "string",
-      "title": "Username"
+      "type": "string"
      },
      "display_name": {
-      "type": "string",
-      "title": "Display Name"
+      "type": "string"
      },
      "role": {
       "type": "string",
@@ -1297,16 +1271,13 @@
        "Parent",
        "Expert",
        "Admin"
-      ],
-      "title": "Role"
+      ]
      },
      "is_active": {
-      "type": "integer",
-      "title": "Is Active"
+      "type": "integer"
      },
      "created_at": {
-      "type": "string",
-      "title": "Created At"
+      "type": "string"
      }
     },
     "type": "object",
@@ -1317,8 +1288,7 @@
      "role",
      "is_active",
      "created_at"
-    ],
-    "title": "AdminUserOut"
+    ]
    },
    "AssignmentCreateRequest": {
     "properties": {
@@ -1328,8 +1298,7 @@
       },
       "type": "array",
       "maxItems": 100,
-      "minItems": 1,
-      "title": "Tasks"
+      "minItems": 1
      },
      "recurring": {
       "anyOf": [
@@ -1345,25 +1314,21 @@
     "type": "object",
     "required": [
      "tasks"
-    ],
-    "title": "AssignmentCreateRequest"
+    ]
    },
    "AssignmentCreateResponse": {
     "properties": {
      "assignment_id": {
-      "type": "integer",
-      "title": "Assignment Id"
+      "type": "integer"
      },
      "case_id": {
-      "type": "integer",
-      "title": "Case Id"
+      "type": "integer"
      },
      "tasks": {
       "items": {
        "$ref": "#/components/schemas/TaskOut"
       },
-      "type": "array",
-      "title": "Tasks"
+      "type": "array"
      }
     },
     "type": "object",
@@ -1371,22 +1336,19 @@
      "assignment_id",
      "case_id",
      "tasks"
-    ],
-    "title": "AssignmentCreateResponse"
+    ]
    },
    "CaseCreateRequest": {
     "properties": {
      "student_id": {
       "type": "integer",
       "maximum": 9.223372036854776e+18,
-      "minimum": 1.0,
-      "title": "Student Id"
+      "minimum": 1.0
      },
      "parent_id": {
       "type": "integer",
       "maximum": 9.223372036854776e+18,
-      "minimum": 1.0,
-      "title": "Parent Id"
+      "minimum": 1.0
      },
      "case_name": {
       "anyOf": [
@@ -1397,22 +1359,19 @@
        {
         "type": "null"
        }
-      ],
-      "title": "Case Name"
+      ]
      }
     },
     "type": "object",
     "required": [
      "student_id",
      "parent_id"
-    ],
-    "title": "CaseCreateRequest"
+    ]
    },
    "CaseOut": {
     "properties": {
      "case_id": {
-      "type": "integer",
-      "title": "Case Id"
+      "type": "integer"
      },
      "case_name": {
       "anyOf": [
@@ -1422,36 +1381,28 @@
        {
         "type": "null"
        }
-      ],
-      "title": "Case Name"
+      ]
      },
      "student_id": {
-      "type": "integer",
-      "title": "Student Id"
+      "type": "integer"
      },
      "student_name": {
-      "type": "string",
-      "title": "Student Name"
+      "type": "string"
      },
      "parent_id": {
-      "type": "integer",
-      "title": "Parent Id"
+      "type": "integer"
      },
      "parent_name": {
-      "type": "string",
-      "title": "Parent Name"
+      "type": "string"
      },
      "expert_id": {
-      "type": "integer",
-      "title": "Expert Id"
+      "type": "integer"
      },
      "expert_name": {
-      "type": "string",
-      "title": "Expert Name"
+      "type": "string"
      },
      "created_at": {
-      "type": "string",
-      "title": "Created At"
+      "type": "string"
      }
     },
     "type": "object",
@@ -1465,16 +1416,14 @@
      "expert_id",
      "expert_name",
      "created_at"
-    ],
-    "title": "CaseOut"
+    ]
    },
    "CommentCreateRequest": {
     "properties": {
      "content": {
       "type": "string",
       "maxLength": 2000,
-      "minLength": 1,
-      "title": "Content"
+      "minLength": 1
      },
      "parent_comment_id": {
       "anyOf": [
@@ -1486,27 +1435,22 @@
        {
         "type": "null"
        }
-      ],
-      "title": "Parent Comment Id"
+      ]
      }
     },
     "type": "object",
     "required": [
      "content"
-    ],
-    "title": "CommentCreateRequest"
+    ]
    },
    "CommentOut": {
     "type": "object",
-    "title": "CommentOut",
     "properties": {
      "comment_id": {
-      "type": "integer",
-      "title": "Comment Id"
+      "type": "integer"
      },
      "task_id": {
-      "type": "integer",
-      "title": "Task Id"
+      "type": "integer"
      },
      "parent_comment_id": {
       "anyOf": [
@@ -1547,46 +1491,38 @@
       "items": {
        "$ref": "#/components/schemas/ValidationError"
       },
-      "type": "array",
-      "title": "Detail"
+      "type": "array"
      }
     },
-    "type": "object",
-    "title": "HTTPValidationError"
+    "type": "object"
    },
    "LoginRequest": {
     "properties": {
      "username": {
       "type": "string",
-      "maxLength": 100,
-      "title": "Username"
+      "maxLength": 100
      },
      "password": {
       "type": "string",
-      "maxLength": 200,
-      "title": "Password"
+      "maxLength": 200
      }
     },
     "type": "object",
     "required": [
      "username",
      "password"
-    ],
-    "title": "LoginRequest"
+    ]
    },
    "MoodJournalOut": {
     "properties": {
      "journal_id": {
-      "type": "integer",
-      "title": "Journal Id"
+      "type": "integer"
      },
      "case_id": {
-      "type": "integer",
-      "title": "Case Id"
+      "type": "integer"
      },
      "entry_date": {
-      "type": "string",
-      "title": "Entry Date"
+      "type": "string"
      },
      "mood": {
       "type": "string",
@@ -1596,8 +1532,7 @@
        "okay",
        "sad",
        "angry"
-      ],
-      "title": "Mood"
+      ]
      },
      "note": {
       "anyOf": [
@@ -1607,8 +1542,7 @@
        {
         "type": "null"
        }
-      ],
-      "title": "Note"
+      ]
      }
     },
     "type": "object",
@@ -1618,8 +1552,7 @@
      "entry_date",
      "mood",
      "note"
-    ],
-    "title": "MoodJournalOut"
+    ]
    },
    "MoodUpsertRequest": {
     "properties": {
@@ -1631,8 +1564,7 @@
        "okay",
        "sad",
        "angry"
-      ],
-      "title": "Mood"
+      ]
      },
      "note": {
       "anyOf": [
@@ -1643,27 +1575,23 @@
        {
         "type": "null"
        }
-      ],
-      "title": "Note"
+      ]
      },
      "entry_date": {
       "type": "string",
-      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
-      "title": "Entry Date"
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
      }
     },
     "type": "object",
     "required": [
      "mood",
      "entry_date"
-    ],
-    "title": "MoodUpsertRequest"
+    ]
    },
    "NotificationOut": {
     "properties": {
      "notification_id": {
-      "type": "integer",
-      "title": "Notification Id"
+      "type": "integer"
      },
      "type": {
       "type": "string",
@@ -1672,20 +1600,16 @@
        "task_completed",
        "task_commented",
        "task_due"
-      ],
-      "title": "Type"
+      ]
      },
      "task_id": {
-      "type": "integer",
-      "title": "Task Id"
+      "type": "integer"
      },
      "case_id": {
-      "type": "integer",
-      "title": "Case Id"
+      "type": "integer"
      },
      "actor_name": {
-      "type": "string",
-      "title": "Actor Name"
+      "type": "string"
      },
      "actor_role": {
       "type": "string",
@@ -1694,24 +1618,19 @@
        "Parent",
        "Expert",
        "Admin"
-      ],
-      "title": "Actor Role"
+      ]
      },
      "task_title": {
-      "type": "string",
-      "title": "Task Title"
+      "type": "string"
      },
      "task_count": {
-      "type": "integer",
-      "title": "Task Count"
+      "type": "integer"
      },
      "is_read": {
-      "type": "integer",
-      "title": "Is Read"
+      "type": "integer"
      },
      "created_at": {
-      "type": "string",
-      "title": "Created At"
+      "type": "string"
      },
      "deadline": {
       "anyOf": [
@@ -1721,8 +1640,7 @@
        {
         "type": "null"
        }
-      ],
-      "title": "Deadline"
+      ]
      }
     },
     "type": "object",
@@ -1738,8 +1656,7 @@
      "is_read",
      "created_at",
      "deadline"
-    ],
-    "title": "NotificationOut"
+    ]
    },
    "NotificationsReadRequest": {
     "properties": {
@@ -1754,26 +1671,22 @@
        {
         "type": "null"
        }
-      ],
-      "title": "Ids"
+      ]
      }
     },
-    "type": "object",
-    "title": "NotificationsReadRequest"
+    "type": "object"
    },
    "RecurringPlanIn": {
     "properties": {
      "daily_duration": {
       "type": "string",
       "maxLength": 40,
-      "minLength": 1,
-      "title": "Daily Duration"
+      "minLength": 1
      },
      "weeks": {
       "type": "integer",
       "maximum": 12.0,
-      "minimum": 1.0,
-      "title": "Weeks"
+      "minimum": 1.0
      },
      "weekdays": {
       "type": "array",
@@ -1784,8 +1697,7 @@
        "minimum": 1,
        "maximum": 7
       },
-      "description": "1 is Monday, and 7 Sunday.",
-      "title": "Weekdays"
+      "description": "1 is Monday, and 7 Sunday."
      }
     },
     "type": "object",
@@ -1793,16 +1705,14 @@
      "daily_duration",
      "weeks",
      "weekdays"
-    ],
-    "title": "RecurringPlanIn"
+    ]
    },
    "TaskItemIn": {
     "properties": {
      "title": {
       "type": "string",
       "maxLength": 200,
-      "minLength": 1,
-      "title": "Title"
+      "minLength": 1
      },
      "content": {
       "anyOf": [
@@ -1813,8 +1723,7 @@
        {
         "type": "null"
        }
-      ],
-      "title": "Content"
+      ]
      },
      "deadline": {
       "anyOf": [
@@ -1825,29 +1734,24 @@
        {
         "type": "null"
        }
-      ],
-      "title": "Deadline"
+      ]
      }
     },
     "type": "object",
     "required": [
      "title"
-    ],
-    "title": "TaskItemIn"
+    ]
    },
    "TaskOut": {
     "properties": {
      "task_id": {
-      "type": "integer",
-      "title": "Task Id"
+      "type": "integer"
      },
      "assignment_id": {
-      "type": "integer",
-      "title": "Assignment Id"
+      "type": "integer"
      },
      "title": {
-      "type": "string",
-      "title": "Title"
+      "type": "string"
      },
      "content": {
       "anyOf": [
@@ -1857,8 +1761,7 @@
        {
         "type": "null"
        }
-      ],
-      "title": "Content"
+      ]
      },
      "deadline": {
       "anyOf": [
@@ -1868,12 +1771,10 @@
        {
         "type": "null"
        }
-      ],
-      "title": "Deadline"
+      ]
      },
      "is_done": {
-      "type": "integer",
-      "title": "Is Done"
+      "type": "integer"
      },
      "completed_at": {
       "anyOf": [
@@ -1883,16 +1784,13 @@
        {
         "type": "null"
        }
-      ],
-      "title": "Completed At"
+      ]
      },
      "assigned_by": {
-      "type": "integer",
-      "title": "Assigned By"
+      "type": "integer"
      },
      "assigned_by_name": {
-      "type": "string",
-      "title": "Assigned By Name"
+      "type": "string"
      },
      "assigned_by_role": {
       "type": "string",
@@ -1901,26 +1799,21 @@
        "Parent",
        "Expert",
        "Admin"
-      ],
-      "title": "Assigned By Role"
+      ]
      },
      "created_at": {
-      "type": "string",
-      "title": "Created At"
+      "type": "string"
      },
      "comment_count": {
       "type": "integer",
-      "title": "Comment Count",
       "default": 0
      },
      "unread_comment_count": {
       "type": "integer",
-      "title": "Unread Comment Count",
       "default": 0
      },
      "is_periodic": {
       "type": "integer",
-      "title": "Is Periodic",
       "default": 0
      }
     },
@@ -1937,8 +1830,7 @@
      "assigned_by_name",
      "assigned_by_role",
      "created_at"
-    ],
-    "title": "TaskOut"
+    ]
    },
    "TaskUpdateRequest": {
     "properties": {
@@ -1946,7 +1838,6 @@
       "type": "string",
       "maxLength": 200,
       "minLength": 1,
-      "title": "Title",
       "default": ""
      },
      "content": {
@@ -1958,8 +1849,7 @@
        {
         "type": "null"
        }
-      ],
-      "title": "Content"
+      ]
      },
      "deadline": {
       "anyOf": [
@@ -1970,26 +1860,21 @@
        {
         "type": "null"
        }
-      ],
-      "title": "Deadline"
+      ]
      }
     },
-    "type": "object",
-    "title": "TaskUpdateRequest"
+    "type": "object"
    },
    "UserOut": {
     "properties": {
      "user_id": {
-      "type": "integer",
-      "title": "User Id"
+      "type": "integer"
      },
      "username": {
-      "type": "string",
-      "title": "Username"
+      "type": "string"
      },
      "display_name": {
-      "type": "string",
-      "title": "Display Name"
+      "type": "string"
      },
      "role": {
       "type": "string",
@@ -1998,8 +1883,7 @@
        "Parent",
        "Expert",
        "Admin"
-      ],
-      "title": "Role"
+      ]
      }
     },
     "type": "object",
@@ -2008,8 +1892,7 @@
      "username",
      "display_name",
      "role"
-    ],
-    "title": "UserOut"
+    ]
    },
    "ValidationError": {
     "properties": {
@@ -2024,23 +1907,17 @@
         }
        ]
       },
-      "type": "array",
-      "title": "Location"
+      "type": "array"
      },
      "msg": {
-      "type": "string",
-      "title": "Message"
+      "type": "string"
      },
      "type": {
-      "type": "string",
-      "title": "Error Type"
+      "type": "string"
      },
-     "input": {
-      "title": "Input"
-     },
+     "input": {},
      "ctx": {
-      "type": "object",
-      "title": "Context"
+      "type": "object"
      }
     },
     "type": "object",
@@ -2048,26 +1925,21 @@
      "loc",
      "msg",
      "type"
-    ],
-    "title": "ValidationError"
+    ]
    },
    "WatchReminder": {
     "properties": {
      "student_id": {
-      "type": "string",
-      "title": "Student Id"
+      "type": "string"
      },
      "task_id": {
-      "type": "integer",
-      "title": "Task Id"
+      "type": "integer"
      },
      "task_name": {
-      "type": "string",
-      "title": "Task Name"
+      "type": "string"
      },
      "notify_at": {
-      "type": "string",
-      "title": "Notify At"
+      "type": "string"
      }
     },
     "type": "object",
@@ -2076,8 +1948,7 @@
      "task_id",
      "task_name",
      "notify_at"
-    ],
-    "title": "WatchReminder"
+    ]
    },
    "SessionOut": {
     "properties": {
@@ -2088,8 +1959,7 @@
       "items": {
        "$ref": "#/components/schemas/CaseMemberOut"
       },
-      "type": "array",
-      "title": "Cases"
+      "type": "array"
      },
      "case_id": {
       "anyOf": [
@@ -2099,22 +1969,19 @@
        {
         "type": "null"
        }
-      ],
-      "title": "Case Id"
+      ]
      },
      "tasks": {
       "items": {
        "$ref": "#/components/schemas/TaskOut"
       },
-      "type": "array",
-      "title": "Tasks"
+      "type": "array"
      },
      "moods": {
       "items": {
        "$ref": "#/components/schemas/MoodJournalOut"
       },
-      "type": "array",
-      "title": "Moods"
+      "type": "array"
      },
      "notifications": {
       "type": "array",
@@ -2138,8 +2005,7 @@
      "moods",
      "notifications",
      "comments"
-    ],
-    "title": "SessionOut"
+    ]
    },
    "PasswordChangeRequest": {
     "type": "object",
@@ -2225,8 +2091,7 @@
    "CaseMemberOut": {
     "properties": {
      "case_id": {
-      "type": "integer",
-      "title": "Case Id"
+      "type": "integer"
      },
      "case_name": {
       "anyOf": [
@@ -2236,52 +2101,40 @@
        {
         "type": "null"
        }
-      ],
-      "title": "Case Name"
+      ]
      },
      "student_id": {
-      "type": "integer",
-      "title": "Student Id"
+      "type": "integer"
      },
      "student_name": {
-      "type": "string",
-      "title": "Student Name"
+      "type": "string"
      },
      "parent_id": {
-      "type": "integer",
-      "title": "Parent Id"
+      "type": "integer"
      },
      "parent_name": {
-      "type": "string",
-      "title": "Parent Name"
+      "type": "string"
      },
      "expert_id": {
-      "type": "integer",
-      "title": "Expert Id"
+      "type": "integer"
      },
      "expert_name": {
-      "type": "string",
-      "title": "Expert Name"
+      "type": "string"
      },
      "created_at": {
-      "type": "string",
-      "title": "Created At"
+      "type": "string"
      },
      "overdue_count": {
-      "type": "integer",
-      "title": "Overdue Count"
+      "type": "integer"
      },
      "today_count": {
-      "type": "integer",
-      "title": "Today Count"
+      "type": "integer"
      },
      "today_done_count": {
-      "type": "integer",
-      "title": "Today Done Count"
+      "type": "integer"
      },
      "unread_comment_count": {
-      "type": "integer",
-      "title": "Unread Comment Count"
+      "type": "integer"
      },
      "recent_moods": {
       "type": "array",
@@ -2304,7 +2157,6 @@
      },
      "student_done_count": {
       "type": "integer",
-      "title": "Student Done Count",
       "description": "Over all of the student's cases, those of deleted tasks among them."
      }
     },
@@ -2325,12 +2177,10 @@
      "unread_comment_count",
      "recent_moods",
      "student_done_count"
-    ],
-    "title": "CaseMemberOut"
+    ]
    },
    "AdminSessionOut": {
     "type": "object",
-    "title": "AdminSessionOut",
     "properties": {
      "user": {
       "$ref": "#/components/schemas/UserOut"
@@ -2359,15 +2209,13 @@
      "expert_id": {
       "type": "integer",
       "maximum": 9.223372036854776e+18,
-      "minimum": 1.0,
-      "title": "Expert Id"
+      "minimum": 1.0
      }
     },
     "type": "object",
     "required": [
      "expert_id"
-    ],
-    "title": "CaseUpdateRequest"
+    ]
    }
   },
   "securitySchemes": {

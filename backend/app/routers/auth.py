@@ -7,7 +7,7 @@ from app.access import require_role
 from app.auth import create_access_token, hash_new_password, login_cookie, verify_password
 from app.db import json_columns, json_list
 from app.fields import Invalid, one_of
-from app.login_limit import forget, may_try
+from app.login_limit import count_try, forget
 from app.routers import routes
 from app.schemas import LoginRequest, PasswordChangeRequest
 from app.users import change_user
@@ -25,8 +25,7 @@ async def login(request: Request) -> Response:
         "SELECT user_id, password_hash FROM users WHERE username = ? AND is_active = 1",
         (body.username,),
     ).fetchone()
-    if not may_try(body.username):
-        raise HTTPError(429, "嘗試次數太多，請幾分鐘後再試")
+    count_try(body.username)
     known_hash = user["password_hash"] if user else None
     # An unknown name takes as long as a wrong password, so the time tells nobody which it was.
     # Checking is slow on purpose. It is done aside, so everyone else is answered meanwhile.
@@ -54,8 +53,7 @@ async def change_password(request: Request) -> Response:
     """Ends every login of the user but this one, which goes on with a new cookie."""
     user, conn = request.user, request.conn
     body = request.read(PasswordChangeRequest)
-    if not may_try(user["username"]):
-        raise HTTPError(429, "嘗試次數太多，請幾分鐘後再試")
+    count_try(user["username"])
     known_hash = _password_hash(conn, user["user_id"])
     if not await to_thread(verify_password, body.current, known_hash):
         raise HTTPError(403, "目前的密碼不正確")

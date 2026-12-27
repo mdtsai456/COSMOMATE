@@ -79,16 +79,15 @@ class App:
 
     def handle(self, request: Request) -> Response | Coroutine[None, None, Response]:
         try:
-            answer = self._ask(request)
+            return self._ask(request)
         except Exception as error:
             return self._fail(request, error)
-        return answer if isinstance(answer, Response) else self._answer_later(request, answer)
 
     async def _answer_later(
-        self, request: Request, answer: Coroutine[None, None, Response]
+        self, request: Request, answer: Coroutine[None, None, Any], status: int
     ) -> Response:
         try:
-            return await answer
+            return self._finish(request, await answer, status)
         except Exception as error:
             return self._fail(request, error)
 
@@ -109,7 +108,7 @@ class App:
                 return self._tell_news_only(request, lambda: endpoint(request, *path_values(named)))
         answer = endpoint(request, *path_values(named))
         if asyncio.iscoroutine(answer):
-            return self._finish_later(request, answer, status)
+            return self._answer_later(request, answer, status)
         return self._finish(request, answer, status)
 
     def _tell_news_only(self, request: Request, ask: Callable[[], str]) -> Response:
@@ -124,11 +123,6 @@ class App:
         response = self._finish(request, ask(), 200)
         self._told[user_id] = (*question, response.headers["etag"])
         return response
-
-    async def _finish_later(
-        self, request: Request, answer: Coroutine[None, None, Any], status: int
-    ) -> Response:
-        return self._finish(request, await answer, status)
 
     def _finish(self, request: Request, answer: Any, status: int) -> Response:
         if request.method not in ("GET", "HEAD"):
