@@ -1,6 +1,6 @@
 /** Small pieces that several parts of the page are made of. */
 
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { moodImage, moodLabel } from "../js/moods.js";
 import { levelImage } from "../js/progress.js";
 import { drafts } from "../js/store.js";
@@ -72,10 +72,18 @@ const PAGE = 30;
 /** A long list, so many at a time: thousands of rows would take the browser a while to draw. */
 export function LongList({ items, children, size = PAGE, unit = "筆", ...rest }) {
   const [shown, setShown] = useState(size);
+  const list = useRef(null);
+  useLayoutEffect(() => {
+    // The keyboard goes on where the list does, also when the button is gone.
+    const next = shown > size && list.current.children[shown - size];
+    if (!next) return;
+    next.tabIndex = -1;
+    (next.querySelector("button") ?? next).focus();
+  }, [shown]);
   const left = items.length - shown;
   return (
     <>
-      <ul {...rest}>{items.slice(0, shown).map(children)}</ul>
+      <ul ref={list} {...rest}>{items.slice(0, shown).map(children)}</ul>
       {left > 0 && (
         <button type="button" class="btn btn--quiet more" onClick={() => setShown(shown + size)}>
           再顯示 {Math.min(left, size)} {unit}

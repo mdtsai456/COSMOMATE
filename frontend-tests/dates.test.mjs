@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  dayLabel,
   daysEnding,
   deadlineInputValue,
   deadlineKey,
@@ -25,6 +26,11 @@ test("the days before a date cross months and leap days", () => {
 
 test("a day is shown without leading zeros", () => {
   assert.equal(shortDay("2026-08-05"), "8/5");
+});
+
+test("a day of another year says which", () => {
+  assert.equal(dayLabel("2026-12-27", "2026-12-27"), "12/27（日）");
+  assert.equal(dayLabel("2025-12-27", "2026-12-27"), "2025/12/27（六）");
 });
 
 test("server times are read as UTC and told in Taiwan's time", () => {

@@ -99,7 +99,7 @@ function ClearDialog({ caseId }) {
         <button type="button" class="btn btn--quiet" onClick={closeOverlay}>
           取消
         </button>
-        <button type="button" class="btn btn--danger" disabled={busy} onClick={clear}>
+        <button type="button" class="btn btn--danger" aria-disabled={busy} onClick={clear}>
           全部刪除
         </button>
       </div>
@@ -114,7 +114,7 @@ const openClear = () => {
 
 export function RecordsView() {
   const today = todayKey();
-  const past = dayRecords(state.session, today).filter((record) => record.day <= today);
+  const past = dayRecords(state.session).filter((record) => record.day <= today);
   return (
     <section class="records">
       <header class="section-head">
@@ -162,7 +162,7 @@ export function CalendarCard() {
   const [month, setMonth] = useState(null);
   const [y, m] = (month ?? today.slice(0, 7)).split("-").map(Number);
   const move = (by) => setMonth(dateKey(new Date(y, m - 1 + by, 1)).slice(0, 7));
-  const records = new Map(dayRecords(state.session, today).map((r) => [r.day, r]));
+  const records = new Map(dayRecords(state.session).map((r) => [r.day, r]));
   const first = new Date(y, m - 1, 1);
   return (
     <article class="card calendar">

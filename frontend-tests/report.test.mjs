@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { daysEnding } from "../frontend/js/dates.js";
 import { buildReport, moodTrend } from "../frontend/js/report.js";
 
 const today = "2026-12-20";
@@ -34,6 +35,8 @@ test("low days are counted, and compared once there is enough to compare with", 
   assert.equal(report({ moods: moodsUntilToday("sad", "calm", "angry") }).lowChange, null);
   const both = moodsUntilToday(...Array(7).fill("calm"), "sad", ...Array(6).fill("calm"));
   assert.equal(report({ moods: both }).lowChange, 1);
+  // Someone who stopped writing is not doing better.
+  assert.equal(report({ moods: both.map((m) => ({ ...m, entry_date: daysEnding(m.entry_date, 8)[0] })) }).lowChange, null);
 });
 
 test("a day reads the same whatever period is shown", () => {

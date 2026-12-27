@@ -33,7 +33,7 @@ function Reminders() {
       </div>
       {(now === "on" || now === "off") && (
         <button type="button" role="switch" class="switch" aria-checked={now === "on"}
-          aria-label="這台裝置的提醒" disabled={busy} onClick={toggle} />
+          aria-label="這台裝置的提醒" aria-disabled={busy} onClick={toggle} />
       )}
     </section>
   );
@@ -96,7 +96,7 @@ export function AccountDialog() {
         <button type="button" class="btn btn--quiet" onClick={() => openOverlay((key) => <PasswordDialog key={key} />)}>
           更改密碼
         </button>
-        <button type="button" class="btn btn--quiet is-danger" disabled={busy} onClick={() => run(signOut)}>
+        <button type="button" class="btn btn--quiet is-danger" aria-disabled={busy} onClick={() => run(signOut)}>
           登出
         </button>
       </div>

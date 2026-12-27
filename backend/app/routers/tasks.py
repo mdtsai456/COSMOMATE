@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import sqlite3
 
+from app import taiwan
 from app.access import require_assigned_task, require_role, require_task
 from app.cases import keep_done_count
 from app.notifications import (
     forget_due_news, hand_on_assignment_news, hand_on_due_news, notify_case, notify_comment,
-    remind_again,
+    recall_due_news, remind_again,
 )
 from app.routers import routes
 from app.schemas import CommentCreateRequest, TaskUpdateRequest
@@ -93,6 +94,7 @@ def undo_complete_task(request: Request, task_id: int) -> str:
     conn.execute(
         "DELETE FROM notifications WHERE task_id = ? AND type = 'task_completed'", (task_id,)
     )
+    recall_due_news(conn, task, taiwan.now())
     conn.commit()
     return task_json(conn, user["user_id"], task_id)
 
@@ -119,9 +121,7 @@ def _mark_comments_read(conn: sqlite3.Connection, task_id: int, user_id: int) ->
     )
 
 
-# The second is how pages from before the first one say it. Those still open go on until loaded again.
 @routes.add("POST", "/tasks/{task_id}/comments/read", status=204)
-@routes.add("GET", "/tasks/{task_id}/comments", status=204)
 def read_comments(request: Request, task_id: int) -> None:
     require_task(request.conn, task_id, request.user)
     _mark_comments_read(request.conn, task_id, request.user["user_id"])

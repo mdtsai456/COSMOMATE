@@ -8,8 +8,9 @@ import logging
 import os
 import sqlite3
 import zlib
-from collections.abc import Coroutine
+from collections.abc import Callable, Coroutine
 from contextlib import closing
+from time import time
 from typing import Any
 
 from app.auth import current_user
@@ -51,6 +52,7 @@ class App:
         self._site = Site()
         self._conn: sqlite3.Connection | None = None
         self._running: list[asyncio.Task[None]] = []
+        self._told: dict[int, tuple[Any, ...]] = {}
 
     async def start(self, host: str, port: int) -> int:
         init_db()
@@ -59,6 +61,7 @@ class App:
             with closing(get_connection()) as conn:
                 seed_demo_data(conn)
         self._conn = get_connection()
+        self._told.clear()
         self._server = Server(self.handle, refuse)
         port = await self._server.start(host, port)
         self._news = News(self._conn)
@@ -102,10 +105,25 @@ class App:
         request.conn = self._conn
         if not public:
             request.user = current_user(request, self._conn)
+            if request.method == "GET":
+                return self._tell_news_only(request, lambda: endpoint(request, *path_values(named)))
         answer = endpoint(request, *path_values(named))
         if asyncio.iscoroutine(answer):
             return self._finish_later(request, answer, status)
         return self._finish(request, answer, status)
+
+    def _tell_news_only(self, request: Request, ask: Callable[[], str]) -> Response:
+        """Every open page asks the same again every few seconds. The answer comes from the database
+        and the time of day alone, so while neither moved on it need not be worked out again."""
+        version = self._conn.execute("PRAGMA data_version").fetchone()[0]  # Of other processes.
+        moment = (self._conn.total_changes, version, int(time()) // 60)
+        question = (request.path, request.query_text, moment)
+        user_id, known = request.user["user_id"], request.headers.get("if-none-match")
+        if known and self._told.get(user_id) == (*question, known):
+            return Response(status=304, headers={**PRIVATE, "etag": known})
+        response = self._finish(request, ask(), 200)
+        self._told[user_id] = (*question, response.headers["etag"])
+        return response
 
     async def _finish_later(
         self, request: Request, answer: Coroutine[None, None, Any], status: int

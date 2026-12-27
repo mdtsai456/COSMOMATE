@@ -7,6 +7,7 @@ import json
 import threading
 from base64 import urlsafe_b64decode
 from contextlib import closing
+from datetime import timedelta
 from http.client import BadStatusLine
 
 import pytest
@@ -14,7 +15,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 
-from app import push
+from app import push, taiwan
 from app.db import get_connection
 from tests.conftest import TestClient, auth_header, login, primary_case_id
 
@@ -83,7 +84,7 @@ def test_phones_are_told_of_what_is_new_and_unread(
         return made.json()["tasks"][0]["task_id"]
 
     with closing(get_connection()) as conn:
-        news = push.News(conn)
+        news = push.News(conn, settle=0)
 
         def tell() -> list[str]:
             pushed.clear()
@@ -114,6 +115,46 @@ def test_phones_are_told_of_what_is_new_and_unread(
         assert tell() == [], "a browser that is gone is forgotten"
 
 
+def test_what_is_only_just_made_waits_until_it_has_settled(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Another change may have begun the wait long before."""
+    pushed: list[str] = []
+    monkeypatch.setattr(push, "send", lambda endpoint, _key: pushed.append(endpoint) or 201)
+    expert, student = (auth_header(login(client, f"{name}001")) for name in ("expert", "student"))
+    client.put("/push/subscription", headers=student, json={"endpoint": PHONE})
+    case_id = primary_case_id(client, login(client, "expert001"))
+    with closing(get_connection()) as conn:
+        news = push.News(conn, settle=8)
+        client.post(f"/cases/{case_id}/assignments", headers=expert, json={"tasks": [{"title": "任務"}]})
+        asyncio.run(news.tell())
+        assert pushed == []
+        conn.execute("UPDATE notifications SET created_at = datetime('now', '-8 seconds')")
+        conn.commit()
+        asyncio.run(news.tell())
+        assert pushed == [PHONE]
+
+
+def test_a_reminder_is_told_as_soon_as_it_has_settled(client: TestClient) -> None:
+    """And not at the next look, which a restart could come before."""
+    expert = auth_header(login(client, "expert001"))
+    case_id = primary_case_id(client, login(client, "expert001"))
+    soon = (taiwan.now() + timedelta(minutes=20)).strftime("%Y-%m-%dT%H:%M")
+    client.post(
+        f"/cases/{case_id}/assignments", headers=expert, json={"tasks": [{"title": "任務", "deadline": soon}]}
+    )
+    with closing(get_connection()) as conn:
+        # What the server's own watcher may have reminded of already.
+        conn.execute("DELETE FROM notifications WHERE type = 'task_due'")
+        conn.commit()
+        news = push.News(conn)
+        asyncio.run(news.tell())
+        assert news._changed.is_set()
+        news._changed.clear()
+        asyncio.run(news.tell())
+        assert not news._changed.is_set()
+
+
 @pytest.mark.parametrize("broken", [f"{PHONE} def", f"{PHONE}é"])
 def test_an_address_that_cannot_be_called_keeps_no_other_waiting(
     client: TestClient, monkeypatch: pytest.MonkeyPatch, broken: str
@@ -138,7 +179,7 @@ def test_an_address_that_cannot_be_called_keeps_no_other_waiting(
             (broken,),
         )
         conn.commit()
-        news = push.News(conn)
+        news = push.News(conn, settle=0)
         client.post(f"/cases/{case_id}/assignments", headers=expert, json={"tasks": [{"title": "任務"}]})
         for _ in range(push.TRIES + 1):
             asyncio.run(news.tell())
@@ -167,7 +208,7 @@ def test_a_push_service_that_does_not_answer_keeps_no_login_waiting(
     case_id = primary_case_id(client, login(client, "expert001"))
 
     async def tell() -> None:
-        news = push.News(conn)
+        news = push.News(conn, settle=0)
         client.post(f"/cases/{case_id}/assignments", headers=expert, json={"tasks": [{"title": "任務"}]})
         telling = asyncio.create_task(news.tell())
         await asyncio.sleep(0.1)

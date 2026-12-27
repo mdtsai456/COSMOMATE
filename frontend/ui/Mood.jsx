@@ -19,18 +19,25 @@ function MoodForm({ day }) {
   const { busy, error, run } = useRequest();
   /** What was picked last. While one is being saved it waits, and is saved after it. */
   const next = useRef(null);
+  /** Shown at once, until it is saved. */
+  const [picked, setPicked] = useState(null);
   const save = (mood) => {
+    setPicked(mood);
     next.current = { mood, note, entry_date: day };
     run(async () => {
-      while (next.current) {
-        const body = next.current;
-        next.current = null;
-        try {
-          await change(() => api(path, { method: "PUT", body }));
-          dropDraft(about, body.note);
-        } catch (failure) {
-          if (!next.current) throw failure;
+      try {
+        while (next.current) {
+          const body = next.current;
+          next.current = null;
+          try {
+            await change(() => api(path, { method: "PUT", body }));
+            dropDraft(about, body.note);
+          } catch (failure) {
+            if (!next.current) throw failure;
+          }
         }
+      } finally {
+        setPicked(null);
       }
     });
   };
@@ -38,7 +45,7 @@ function MoodForm({ day }) {
     <>
       <div class="mood-picks" role="group" aria-label="心情">
         {MOODS.map((m) => (
-          <button key={m.id} type="button" class="mood-pick" aria-pressed={saved?.mood === m.id}
+          <button key={m.id} type="button" class="mood-pick" aria-pressed={(picked ?? saved?.mood) === m.id}
             onClick={() => save(m.id)}>
             <img src={moodImage(m.id)} alt="" width="46" height="46" />
             {m.label}
@@ -51,10 +58,10 @@ function MoodForm({ day }) {
       <ErrorText>{error}</ErrorText>
       <div class="mood-actions">
         <span class="note" role="status">
-          {isChanged ? (saved ? "尚未儲存" : "選一個心情就會一起儲存") : saved ? "已儲存" : ""}
+          {picked ? "儲存中…" : isChanged ? (saved ? "尚未儲存" : "選一個心情就會一起儲存") : saved ? "已儲存" : ""}
         </span>
         {isChanged && saved && (
-          <button type="button" class="btn btn--small" disabled={busy} onClick={() => save(saved.mood)}>
+          <button type="button" class="btn btn--small" aria-disabled={busy} onClick={() => save(picked ?? saved.mood)}>
             儲存這句話
           </button>
         )}

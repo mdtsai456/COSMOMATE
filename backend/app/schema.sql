@@ -202,6 +202,13 @@ ON notifications(user_id, notification_id);
 CREATE INDEX IF NOT EXISTS idx_notifications_task
 ON notifications(task_id);
 
+-- 每分鐘、以及每次變更之後，都要找出即將截止而還沒提醒過的 Task。
+CREATE INDEX IF NOT EXISTS idx_tasks_open_deadline
+ON tasks(deadline) WHERE completed_at IS NULL;
+
+CREATE INDEX IF NOT EXISTS idx_notifications_due
+ON notifications(case_id) WHERE type = 'task_due';
+
 -- =========================================================
 -- 6. Mood journals（學生每日心情札記）
 -- 每個 Case 同一天只保留一筆，可更新。

@@ -15,7 +15,7 @@
 
 - 使用專案根目錄 `Dockerfile`（監聽 `$PORT`，預設 8080）
 - 正式服務從 GitHub 的 `main` 分支自動部署。
-- 登入憑證以環境變數 `JWT_SECRET` 簽署。未設定時每次啟動會隨機產生，重新啟動後使用者需重新登入。登入存在瀏覽器的 cookie（`HttpOnly`、`SameSite=Strict`），頁面的程式讀不到，維持 30 天。更換密碼或停用帳號會立即使先前的登入失效。
+- 登入憑證以環境變數 `JWT_SECRET` 簽署。未設定時每次啟動會隨機產生，重新啟動後使用者需重新登入。登入存在瀏覽器的 cookie（`HttpOnly`、`SameSite=Strict`），頁面的程式讀不到，維持 30 天。更換密碼或停用帳號會立即使先前的登入失效；停用的帳號恢復後，先前的登入會再次有效，所以裝置遺失時請重設密碼。
 - SQLite 使用 `DATABASE_PATH=/data/app.db`，持久化磁碟掛載於 `/data`。資料庫採用 WAL 模式，運作時旁邊會多出 `app.db-wal` 與 `app.db-shm`，三個檔案是一體的：不要單獨刪除或複製其中一個。
 
 正式服務每日台灣時間 03:00 以 SQLite 線上備份功能建立一致性副本，存放在獨立的私有 Bucket `cosmomate-sqlite-backups`。物件路徑為 `sqlite/YYYY-MM-DD.db`。服務啟動時會檢查最近一次應執行的備份，失敗時每五分鐘重試。排程需保持服務運行。
@@ -31,7 +31,7 @@
 
 舊的 `-wal` 若留在原處，SQLite 會把它當成新資料庫的一部分，可能損壞資料，所以第 2 步不可省略。
 
-資料庫結構改版時，服務會在升級前把原本的資料庫存成同一個目錄下的 `app.before-<版本>.db`。舊版程式無法使用升級後的資料庫；需要退回舊版時，先停止服務，依上面的還原步驟以這份副本取代 `app.db`，升級後新增的資料會遺失。確認新版穩定後即可刪除副本。
+資料庫結構改版時，服務會在升級前把原本的資料庫存成同一個目錄下的 `app.before-<版本>.db`。舊版程式無法使用升級後的資料庫，遇到時會拒絕啟動。需要退回舊版時，先停止服務，依上面的還原步驟以這份副本取代 `app.db`，升級後新增的資料會遺失。確認新版穩定後即可刪除副本。
 
 ## Apple Watch 提醒
 
@@ -90,7 +90,7 @@ uv run python -m app
 
 ## 後端
 
-單一程序、單一執行緒、一條 SQLite 連線，只有核對密碼會交給另一個執行緒。依賴只有 `httptools`（HTTP 解析）、`uvloop`（事件迴圈，Windows 上不安裝）、`bcrypt`、`cryptography` 與 `boto3`；`cryptography` 只在送出推播時載入，`boto3` 只由備份的子程序載入。
+單一程序、單一執行緒、一條 SQLite 連線，只有核對密碼與呼叫推播服務會交給其他執行緒。同一個人再問一次同樣的問題時，若資料庫與時間（分鐘）都沒有變，伺服器不重新計算就回 304。依賴只有 `httptools`（HTTP 解析）、`uvloop`（事件迴圈，Windows 上不安裝）、`bcrypt`、`cryptography` 與 `boto3`；`cryptography` 只在送出推播時載入，`boto3` 只由備份的子程序載入。
 
 - `app/server.py`：HTTP/1.1 連線，包含大小上限、逾時與關閉流程
 - `app/web.py`、`app/fields.py`、`app/schemas.py`：路由、請求與回應、欄位檢查
@@ -113,7 +113,7 @@ uv run python -m app
 - `js/stage.js`、`js/login.js`、`js/login-motion.js`：開場與登入。開場在建置時就寫進頁面，不必等程式執行
 - `early.js`：已登入的人一開啟頁面就先發出 `/session`
 - `sw.js`：Service Worker。保存 `index.html`，再次開啟時不必等網路；發現新版就讓頁面自動換過去（正在輸入時不打斷，下次開啟才換）。關著網頁時的提醒也由它顯示。日後若要停用，請發布一個呼叫 `registration.unregister()` 的 `sw.js`，不要只刪除檔案
-- `styles.css`：全部樣式，顏色等共用數值定義在檔案開頭的 `:root`。字型使用系統內建的中文字型
+- `styles.css`：全部樣式，顏色等共用數值定義在檔案開頭的 `:root`，深色模式隨裝置設定，只換掉其中的顏色。字型使用系統內建的中文字型
 - `img/`：所有圖片（WebP，已裁成畫面上實際使用的大小；應用程式圖示為 PNG）
 
 日期一律以台灣時間計算，與裝置的時區無關。`localStorage` 只記得這台裝置登入過，以及上次看的 Case，不存放任何個人資料。
@@ -145,7 +145,7 @@ uv run python -m app
 | GET | `/session` | 頁面所需的全部資料：使用者、cases 與各自的近況、通知，以及一個 Case（可選 `?case=`，預設最新）的任務、留言與心情。帶 `If-None-Match` 時，沒有變化就回 304 |
 | POST | `/cases` | **Expert** 新增 case（綁定 `student_id` + `parent_id`） |
 | GET | `/users?role=Student\|Parent` | **Expert／Admin** 列出可綁定的使用者 |
-| PUT | `/cases/{id}/moods` | **僅本案 Student** 寫入／更新心情與短話；`entry_date` 預設今天，可補寫過去的日子 |
+| PUT | `/cases/{id}/moods` | **僅本案 Student** 寫入／更新心情與短話；`entry_date` 必填，可以是今天或過去一年內的日子 |
 | POST | `/cases/{id}/assignments` | Parent／Expert 派發一次性任務或每週計畫（`recurring`：星期幾、幾週、每次多久）；會通知 Student 與對方成人，一次派發只通知一則 |
 | DELETE | `/cases/{id}/assignments/{assignment_id}` | **僅指派人**刪除這次派發中未完成的任務；已完成的保留 |
 | DELETE | `/cases/{id}/tasks` | **Expert** 清空 Case 的任務紀錄；學生的等級保留 |
@@ -154,7 +154,7 @@ uv run python -m app
 | POST | `/tasks/{id}/complete` | Student 標記完成；會通知 Expert 與 Parent |
 | DELETE | `/tasks/{id}/complete` | Student 復原完成；該次完成的通知一併收回 |
 | POST | `/tasks/{id}/comments` | Parent／Expert 留言或回覆主留言；會通知本案其他人，同一個任務只保留最新一則 |
-| POST | `/tasks/{id}/comments/read` | 把任務的留言與它們的通知標為已讀。`GET /tasks/{id}/comments` 做同一件事，只給更新前就開著的舊頁面用，下一版可移除 |
+| POST | `/tasks/{id}/comments/read` | 把任務的留言與它們的通知標為已讀 |
 | GET | `/notifications` | 目前使用者通知（可 `?unread_only=true`） |
 | POST | `/notifications/read` | 標記已讀（`{ "ids": [...] }` 或 `{}` 全部） |
 | GET | `/push/key` | 這個服務的推播公鑰 |

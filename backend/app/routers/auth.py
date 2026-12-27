@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sqlite3
 from asyncio import to_thread
 
 from app.access import require_role
@@ -42,6 +43,12 @@ def logout(request: Request) -> Response:
     return Response(status=204, headers=login_cookie(request, ""))
 
 
+def _password_hash(conn: sqlite3.Connection, user_id: int) -> str:
+    return conn.execute(
+        "SELECT password_hash FROM users WHERE user_id = ?", (user_id,)
+    ).fetchone()["password_hash"]
+
+
 @routes.add("POST", "/me/password")
 async def change_password(request: Request) -> Response:
     """Ends every login of the user but this one, which goes on with a new cookie."""
@@ -49,13 +56,14 @@ async def change_password(request: Request) -> Response:
     body = request.read(PasswordChangeRequest)
     if not may_try(user["username"]):
         raise HTTPError(429, "嘗試次數太多，請幾分鐘後再試")
-    known_hash = conn.execute(
-        "SELECT password_hash FROM users WHERE user_id = ?", (user["user_id"],)
-    ).fetchone()["password_hash"]
+    known_hash = _password_hash(conn, user["user_id"])
     if not await to_thread(verify_password, body.current, known_hash):
         raise HTTPError(403, "目前的密碼不正確")
     forget(user["username"])
     new_hash = await to_thread(hash_new_password, body.new)
+    # Hashing takes a while. A password an Admin gave the account meanwhile is there to stay.
+    if _password_hash(conn, user["user_id"]) != known_hash:
+        raise HTTPError(401, "登入已失效，請重新登入")
     change_user(conn, user["user_id"], password_hash=new_hash)
     conn.commit()
     return Response(status=204, headers=login_cookie(request, create_access_token(user["user_id"], new_hash)))

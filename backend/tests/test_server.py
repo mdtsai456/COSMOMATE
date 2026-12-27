@@ -68,6 +68,20 @@ def test_what_cannot_be_read_is_refused(client: TestClient, sent: bytes, status:
     assert client.get("/health").status_code == 200
 
 
+def test_a_header_that_never_ends_is_refused(client: TestClient) -> None:
+    """The parser keeps what is not whole to itself, and would do so without end."""
+    with connect(client) as raw:
+        raw.sendall(b"GET / HTTP/1.1\r\nHost: x\r\nX: ")
+        try:
+            for _ in range(64):
+                raw.sendall(b"a" * 0x40000)
+            status = raw.recv(65536)[9:12]
+        except ConnectionError:
+            # Closed before all of it was sent, which is a refusal as well.
+            status = b"431"
+    assert status == b"431"
+
+
 def test_a_body_that_is_too_large_is_refused(client: TestClient) -> None:
     with connect(client) as raw:
         raw.sendall(b"POST /auth/login HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n")

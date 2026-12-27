@@ -128,7 +128,7 @@ export function App() {
     <>
       <TopBar hasCase={hasCase} />
       {/* While another case is on its way, a press would be about the one that is left. */}
-      <main class={`page${state.isSlow ? " is-slow" : ""}`} inert={state.isSlow}>
+      <main class={`page${state.isSlow ? " is-slow" : ""}`} tabIndex={-1} inert={state.isSlow}>
         {hasCase || isAdmin ? <View key={state.view} /> : <NoCase />}
       </main>
       {state.overlay?.()}

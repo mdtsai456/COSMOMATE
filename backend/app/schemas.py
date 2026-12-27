@@ -105,7 +105,8 @@ class AssignmentCreateRequest(Model):
 class TaskUpdateRequest(Model):
     # May be left out, but never null: every task has a title.
     title = Field(text(200), "")
-    content = Field(optional_text(2000), None)
+    # Longer than when it is assigned: a plan adds a line to it.
+    content = Field(optional_text(2100), None)
     deadline = Field(deadline, None)
 
 

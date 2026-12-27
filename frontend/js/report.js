@@ -79,7 +79,8 @@ export function buildReport({ tasks, moods, days, today }) {
     ...now,
     trend: moodTrend(moods, days, today),
     rateChange: difference(now.rate, before.rate),
-    lowChange: before.noted >= ENOUGH ? now.low - before.low : null,
+    // Days without a word are not good days.
+    lowChange: now.noted >= ENOUGH && before.noted >= ENOUGH ? now.low - before.low : null,
     /** Days to ask about, latest first: a low mood, or not one of several tasks done. */
     notable: series
       .filter((d) => (d.mood && moodScore(d.mood.mood) < 0) || (d.due > 1 && !d.done && d.key < today))

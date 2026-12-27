@@ -13,8 +13,8 @@ const character = (name, eye, mouth = "") => `
   </div>`;
 
 /** Also written into the page when it is built, so the first screen needs no script. */
-export const stage = (kind = "") => `
-  <main class="stage ${kind}">
+export const stage = () => `
+  <main class="stage">
     <div class="sky" aria-hidden="true"></div>
     <div class="art" aria-hidden="true">
       <div class="crew">

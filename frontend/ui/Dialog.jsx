@@ -43,7 +43,8 @@ export function Dialog({ title, light = false, kind = "", children }) {
 
 /**
  * A form that is sent once at a time. `onSend` is given what the fields hold, by their names, and
- * what it throws is said above the buttons.
+ * what it throws is said above the buttons. The button is never `disabled`, which would take the
+ * keyboard away from it.
  */
 export function Form({ onSend, action, children, onCancel = closeOverlay, disabled = false, small = false }) {
   const { busy, error, run } = useRequest();
@@ -53,6 +54,7 @@ export function Form({ onSend, action, children, onCancel = closeOverlay, disabl
       class="form"
       onSubmit={(e) => {
         e.preventDefault();
+        if (disabled) return;
         const form = e.currentTarget;
         run(() => onSend(Object.fromEntries(new FormData(form))));
       }}
@@ -65,7 +67,7 @@ export function Form({ onSend, action, children, onCancel = closeOverlay, disabl
             取消
           </button>
         )}
-        <button type="submit" class={`btn${size}`} disabled={busy || disabled}>
+        <button type="submit" class={`btn${size}`} aria-disabled={busy || disabled}>
           {action}
         </button>
       </div>

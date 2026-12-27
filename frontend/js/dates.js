@@ -45,8 +45,11 @@ export function shortDay(key) {
   return `${m}/${d}`;
 }
 
-/** A day by its name, as "12/26（六）". */
-export const dayLabel = (key) => `${shortDay(key)}（${WEEKDAYS[fromKey(key).getDay()]}）`;
+/** A day by its name, as "12/26（六）", with its year unless that is this one. */
+export function dayLabel(key, today = todayKey()) {
+  const year = key.slice(0, 4);
+  return `${year === today.slice(0, 4) ? "" : `${year}/`}${shortDay(key)}（${WEEKDAYS[fromKey(key).getDay()]}）`;
+}
 
 /** The server keeps deadlines as "2026-12-26 18:00". A task without one has null. */
 export const deadlineKey = (deadline) => deadline?.slice(0, 10) ?? null;
@@ -63,11 +66,9 @@ const NEARBY = { "-1": "昨天", 0: "今天", 1: "明天" };
 export function dueLabel(deadline, now = new Date()) {
   const [day, time] = deadline.split(" ");
   const today = todayKey(now);
-  const date = fromKey(day);
-  const nearby = NEARBY[Math.round((date - fromKey(today)) / 86_400_000)];
-  const year = day.slice(0, 4) === today.slice(0, 4) ? "" : `${date.getFullYear()}/`;
+  const nearby = NEARBY[Math.round((fromKey(day) - fromKey(today)) / 86_400_000)];
   return {
-    text: `${nearby ? `${nearby} ` : `${year}${dayLabel(day)}`}${time}`,
+    text: `${nearby ? `${nearby} ` : dayLabel(day, today)}${time}`,
     state: hasPassed(deadline, now) ? "overdue" : day === today ? "today" : "",
   };
 }

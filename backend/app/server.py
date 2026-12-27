@@ -1,7 +1,7 @@
 """Speaks HTTP/1.1. `httptools`, the parser of Node.js, reads it; this keeps the connections.
 
-Everything but checking a password runs on one thread with one connection to the database. A query
-takes a fraction of a millisecond, less than handing it to another thread would.
+Everything but checking passwords and calling push services runs on one thread, with one connection
+to the database. A query takes a fraction of a millisecond, less than handing it to another would.
 """
 
 from __future__ import annotations
@@ -36,8 +36,8 @@ type Refuse = Callable[[HTTPError], Response]
 
 class Connection(asyncio.Protocol):
     __slots__ = (
-        "body", "full", "handle", "headers", "held", "last", "open", "parser", "peer", "refuse", "size", "task",
-        "transport", "unsent", "url", "waiting", "too_large", "ending",
+        "body", "full", "handle", "headers", "held", "last", "most", "open", "parser", "peer", "refuse",
+        "size", "task", "transport", "unsent", "url", "waiting", "too_large", "ending",
     )
 
     def __init__(self, handle: Handler, refuse: Refuse, open_connections: set[Connection]) -> None:
@@ -68,11 +68,14 @@ class Connection(asyncio.Protocol):
             self.last = monotonic()
         self.size += len(data)
         try:
+            # The parser tells nothing of a header before it is whole, and holds on to it meanwhile.
+            if self.size - len(data) > self.most:
+                self._refuse_size(431 if self.most == MAX_HEAD else 413)
             self.parser.feed_data(data)
         except httptools.HttpParserUpgrade:
             # Nothing here speaks another protocol. The request is answered as it is.
             self.ending = True
-        except httptools.HttpParserError:
+        except (httptools.HttpParserError, HTTPError):
             refusal = self.too_large or HTTPError(400, "Invalid HTTP request received.")
             self.waiting.append((refusal, False))
             self.ending = True
@@ -91,7 +94,7 @@ class Connection(asyncio.Protocol):
 
     def on_message_begin(self) -> None:
         self.url, self.headers, self.body = b"", {}, []
-        self.held, self.too_large = 0, None
+        self.held, self.most, self.too_large = 0, MAX_HEAD, None
 
     def on_url(self, url: bytes) -> None:
         self.url += url
@@ -102,7 +105,7 @@ class Connection(asyncio.Protocol):
         self._limit(len(name) + len(value), MAX_HEAD, 431)
 
     def on_headers_complete(self) -> None:
-        self.held = 0
+        self.held, self.most = 0, MAX_HEAD + MAX_BODY
         if self.headers.get("expect", "").lower() == "100-continue" and not self.waiting:
             self.transport.write(b"HTTP/1.1 100 Continue\r\n\r\n")
 
@@ -121,8 +124,11 @@ class Connection(asyncio.Protocol):
         """Counts the head, then the body. Raising ends the parsing, which then answers with it."""
         self.held += more
         if self.held > most:
-            self.too_large = HTTPError(status, HTTPStatus(status).phrase)
-            raise self.too_large
+            self._refuse_size(status)
+
+    def _refuse_size(self, status: int) -> None:
+        self.too_large = HTTPError(status, HTTPStatus(status).phrase)
+        raise self.too_large
 
     # ---- Answering, one after another
 

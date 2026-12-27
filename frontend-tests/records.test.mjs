@@ -7,17 +7,18 @@ import { dayRecords } from "../frontend/js/records.js";
 test("each day holds its mood, its tasks and its comments, latest day first", () => {
   const done = { deadline: "2026-12-20 18:00", completed_at: "2026-12-21 17:00:00", is_done: 1 };
   const missed = { deadline: "2026-12-20 18:00", completed_at: null, is_done: 0 };
-  const open = { deadline: "2026-12-24 08:00", completed_at: null, is_done: 0 };
+  const late = { deadline: "2026-12-24 08:00", completed_at: null, is_done: 0 };
+  const open = { deadline: "2026-12-24 18:00", completed_at: null, is_done: 0 };
   const undated = { deadline: null, completed_at: null, is_done: 0 };
   const mood = { entry_date: "2026-12-20", mood: "sad" };
   const comment = { created_at: "2026-12-20 17:00:00" }; // After midnight in Taiwan.
   const days = dayRecords(
-    { tasks: [done, missed, open, undated], moods: [mood], comments: [comment] },
-    "2026-12-24"
+    { tasks: [done, missed, late, open, undated], moods: [mood], comments: [comment] },
+    new Date("2026-12-24T12:00+08:00")
   );
   const none = { mood: null, done: [], missed: [], open: [], comments: [] };
   assert.deepEqual(days, [
-    { ...none, day: "2026-12-24", open: [open] },
+    { ...none, day: "2026-12-24", missed: [late], open: [open] },
     { ...none, day: "2026-12-22", done: [done] },
     { ...none, day: "2026-12-21", comments: [comment] },
     { ...none, day: "2026-12-20", mood, missed: [missed] },

@@ -1,13 +1,13 @@
 /** What happened day by day: the mood, the tasks and the comments of each. */
 
-import { deadlineKey, taiwanDay, todayKey } from "./dates.js";
+import { deadlineKey, hasPassed, taiwanDay } from "./dates.js";
 import { finishedOn, isDone } from "./progress.js";
 
 /**
  * The days on which there is anything, latest first, days to come among them. A finished task
  * belongs to the day it was done, and one that is not to the day it is due.
  */
-export function dayRecords({ tasks, moods, comments }, today = todayKey()) {
+export function dayRecords({ tasks, moods, comments }, now = new Date()) {
   const days = new Map();
   const on = (day) => {
     if (!days.has(day)) days.set(day, { day, mood: null, done: [], missed: [], open: [], comments: [] });
@@ -17,7 +17,7 @@ export function dayRecords({ tasks, moods, comments }, today = todayKey()) {
   for (const task of tasks) {
     const due = deadlineKey(task.deadline);
     if (isDone(task)) on(finishedOn(task)).done.push(task);
-    else if (due) on(due)[due < today ? "missed" : "open"].push(task);
+    else if (due) on(due)[hasPassed(task.deadline, now) ? "missed" : "open"].push(task);
   }
   for (const comment of comments) on(taiwanDay(comment.created_at)).comments.push(comment);
   for (const { done, missed, open } of days.values()) {
